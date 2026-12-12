@@ -37,12 +37,17 @@ async function main () {
                 const [a, b] = [left, right].map(id => tmux('capture-pane', '-p', '-t', id).trimEnd().split('\n'))
                 const frameReady = (lines, side) => lines.length === rows && lines.every((s, y) =>
                     s.startsWith(side) && s.endsWith(String.fromCharCode(65 + y % 26)) && s.includes(String(y).padStart(2, '0')))
-                if (!frameReady(a, 'L') || !frameReady(b, 'R') || a[0].length + b[0].length + 1 !== cols) continue
+                if (!frameReady(a, 'L') || !frameReady(b, 'R') || a[0].length + b[0].length + 1 !== cols) {
+                    mismatch = JSON.stringify({ server: [a[0], b[0]], rows: [a.length, b.length],
+                        sizes: tmux('list-panes', '-F', '#{window_width}x#{window_height} #{pane_width}x#{pane_height}').trim(),
+                        client: tmux('list-clients', '-F', '#{client_width}x#{client_height}').trim() })
+                    continue
+                }
                 mismatch = ''
                 for (const [label, term] of cases) {
                     for (let y = 0; y < rows; y++) {
                         const buf = term.buffer.active
-                        const actual = buf.getLine(buf.viewportY + y)?.translateToString(false)
+                        const actual = buf.getLine(buf.viewportY + y)?.translateToString(false, 0, cols)
                         const x = a[y].length
                         if (!actual || actual.slice(0, x) !== a[y] || actual.slice(x + 1) !== b[y] || !['│', '|'].includes(actual[x])) {
                             mismatch = JSON.stringify({ label, y, actual, left: a[y], right: b[y] })
