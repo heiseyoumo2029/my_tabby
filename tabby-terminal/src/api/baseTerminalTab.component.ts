@@ -404,7 +404,11 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
             })
 
             setTimeout(() => {
-                this.session?.resize(columns, rows)
+                // A split or window resize may have superseded the first fit.
+                // Replaying that old geometry leaves tmux drawing the wrong grid.
+                if (this.session?.open) {
+                    this.session.resize(this.size.columns, this.size.rows)
+                }
             }, 1000)
 
             this.session?.releaseInitialDataBuffer()

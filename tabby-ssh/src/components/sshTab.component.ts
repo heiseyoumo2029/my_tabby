@@ -80,7 +80,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                     this.openSFTP()
                     break
                 case 'copy-ssh-current-path':
-                    this.copySSHCurrentPath()
+                    this.copyCurrentPath()
                     break
             }
         })
@@ -278,7 +278,24 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         }
     }
 
-    async copySSHCurrentPath (): Promise<void> {
+    focusPathTerminal (): void {
+        // Toolbar clicks do not bubble to the split container. Transfer logical
+        // focus as well as DOM focus before any remote directory lookup starts.
+        if (this.parent instanceof SplitTabComponent && this.parent.getFocusedTab() !== this) {
+            this.parent.focus(this)
+        } else {
+            this.frontend?.focus()
+        }
+    }
+
+    finishPathEdit (event: KeyboardEvent): void {
+        if (event.isComposing) { return }
+        event.preventDefault()
+        event.stopPropagation()
+        this.focusPathTerminal()
+    }
+
+    async copyCurrentPath (): Promise<void> {
         try {
             const cwd = await this.resolveCurrentWorkingDirectory()
             if (!cwd || !cwd.startsWith('/')) {

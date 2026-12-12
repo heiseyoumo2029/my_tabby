@@ -21,7 +21,7 @@
         i.fas.fa-crosshairs.me-1
         div(translate) Terminal directory
 
-    .flex-shrink-0(ngbDropdown, container='body', [autoClose]='"outside"', (openChange)='$event && loadTmuxPanes()')
+    .flex-shrink-0(ngbDropdown, #paneMenu='ngbDropdown', container='body', [autoClose]='"outside"', (openChange)='$event && loadTmuxPanes()')
         button.btn.btn-link.btn-sm(ngbDropdownToggle, type='button') tmux
         .bg-dark(ngbDropdownMenu)
             .px-3.py-2
@@ -40,7 +40,7 @@
                     (keydown.enter)='loadTmuxPanes()'
                 )
                 button.btn.btn-link.btn-sm(type='button', (click)='loadTmuxPanes()', translate) Refresh
-            button(ngbDropdownItem, *ngFor='let pane of tmuxPanes', (click)='navigateToTmuxPane(pane.id)') {{pane.label}}
+            button(ngbDropdownItem, *ngFor='let pane of tmuxPanes', (click)='paneMenu.close(); navigateToTmuxPane(pane.id)') {{pane.label}}
 
     button.btn.btn-link.btn-sm.flex-shrink-0.d-flex((click)='navigate(path)')
         i.fas.fa-sync-alt.me-1

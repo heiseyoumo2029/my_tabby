@@ -14,10 +14,16 @@ function method (file, className, name) {
 const copy = method('tabby-ssh/src/components/sshTab.component.ts', 'SSHTabComponent', 'copyConnectionDetail')
 const confirm = method('tabby-ssh/src/components/sftpTransferDestinationModal.component.ts', 'SFTPTransferDestinationModalComponent', 'confirm')
 const cancel = method('tabby-ssh/src/components/sftpTransferDestinationModal.component.ts', 'SFTPTransferDestinationModalComponent', 'cancel')
-const program = `class Copy { ${copy} } class Destination { ${confirm} ${cancel} }\nexports.Copy = Copy; exports.Destination = Destination`
+const focus = method('tabby-ssh/src/components/sshTab.component.ts', 'SSHTabComponent', 'focusPathTerminal')
+const finish = method('tabby-ssh/src/components/sshTab.component.ts', 'SSHTabComponent', 'finishPathEdit')
+class SplitTabComponent {
+    getFocusedTab () { return this.focused }
+    focus (pane) { this.focused = pane }
+}
+const program = `class Copy { ${copy} ${focus} ${finish} } class Destination { ${confirm} ${cancel} }\nexports.Copy = Copy; exports.Destination = Destination`
 const js = ts.transpileModule(program, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
 const moduleExports = {}
-vm.runInNewContext(js, { exports: moduleExports, path })
+vm.runInNewContext(js, { exports: moduleExports, path, SplitTabComponent })
 
 async function main () {
     const copied = []
@@ -31,6 +37,22 @@ async function main () {
     c.profile.options.port = undefined
     c.copyConnectionDetail('address')
     assert.deepEqual(copied, ['192.168.1.2', '2222', '192.168.1.2:2222', '[2001:db8::1]:22'])
+
+    const split = c.parent = new SplitTabComponent()
+    let terminalFocus = 0
+    c.frontend = { focus () { terminalFocus++ } }
+    const events = []
+    const enter = { preventDefault () { events.push('prevent') }, stopPropagation () { events.push('stop') } }
+    c.finishPathEdit({ ...enter, isComposing: true })
+    assert.equal(split.getFocusedTab(), undefined)
+    c.finishPathEdit(enter)
+    assert.deepEqual(events, ['prevent', 'stop'])
+    assert.equal(split.getFocusedTab(), c)
+    c.focusPathTerminal()
+    assert.equal(terminalFocus, 1)
+    c.parent = null
+    c.focusPathTerminal()
+    assert.equal(terminalFocus, 2)
 
     const d = new moduleExports.Destination()
     const closed = []
