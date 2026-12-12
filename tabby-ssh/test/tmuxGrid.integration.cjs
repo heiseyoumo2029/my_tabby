@@ -30,17 +30,19 @@ async function main () {
         await channel.requestPTY('xterm-256color', { columns: 80, rows: 24, pixWidth: 0, pixHeight: 0 })
         await channel.requestExec(quote([process.env.TMUX_BINARY, '-u', 'attach', '-t', 'grid']))
 
-        async function compare (cols, rows, stage) {
+        const ttys = [left, right].map(id => tmux('display-message', '-p', '-t', id, '#{pane_tty}').trim())
+        const kernelSizes = () => ttys.map(tty => execFileSync('stty', ['-F', tty, 'size'], { encoding: 'utf8' }).trim())
+        async function compare (cols, rows, stage, interval = 400, attempts = 12) {
             let mismatch = 'no frame yet'
-            for (let i = 0; i < 60; i++) {
-                await sleep(75)
+            for (let i = 0; i < attempts; i++) {
+                await sleep(interval)
                 const [a, b] = [left, right].map(id => tmux('capture-pane', '-p', '-t', id).trimEnd().split('\n'))
                 const frameReady = (lines, side) => lines.length === rows && lines.every((s, y) =>
                     s.startsWith(side) && s.endsWith(String.fromCharCode(65 + y % 26)) && s.includes(String(y).padStart(2, '0')))
                 if (!frameReady(a, 'L') || !frameReady(b, 'R') || a[0].length + b[0].length + 1 !== cols) {
                     mismatch = JSON.stringify({ server: [a[0], b[0]], rows: [a.length, b.length],
                         sizes: tmux('list-panes', '-F', '#{window_width}x#{window_height} #{pane_width}x#{pane_height}').trim(),
-                        client: tmux('list-clients', '-F', '#{client_width}x#{client_height}').trim() })
+                        client: tmux('list-clients', '-F', '#{client_width}x#{client_height}').trim(), kernel: kernelSizes() })
                     continue
                 }
                 mismatch = ''
@@ -63,13 +65,23 @@ async function main () {
             }
             assert.fail(stage + ': ' + mismatch)
         }
-        await compare(80, 24, 'attach')
+        await compare(80, 24, 'attach', 75, 60)
         async function resize (cols, rows) {
             for (const [, term] of cases) term.resize(cols, rows)
             await channel.resizePTY({ columns: cols, rows, pixWidth: 0, pixHeight: 0 })
         }
         await resize(117, 32)
-        await compare(117, 32, 'grow')
+        // Distinguish a slow pane resize from a bad repaint. Polling tmux itself
+        // wakes the 3.0a server loop; stty reads the kernel PTY without doing so.
+        try {
+            await compare(117, 32, 'grow with rapid server queries', 75, 18)
+        } catch (error) {
+            console.log('rapid-query observation:', error.message)
+        }
+        console.log('pane kernel sizes before idle:', kernelSizes())
+        await sleep(750)
+        console.log('pane kernel sizes after idle:', kernelSizes())
+        await compare(117, 32, 'grow after idle')
         await resize(61, 19)
         await compare(61, 19, 'shrink')
         await resize(81, 27)
