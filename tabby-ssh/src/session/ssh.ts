@@ -114,6 +114,7 @@ export class SSHSession {
     private shellStartQueue = Promise.resolve()
     private shellsStarted = 0
     private shellIdentities = new WeakMap<russh.Channel, Promise<string|null>>()
+    private destroying = false
     private refCount = 0
     private allAuthMethods: AuthMethod[] = []
     private serviceMessage = new Subject<string>()
@@ -389,7 +390,16 @@ export class SSHSession {
         return typeof parsed.path === 'string' && parsed.path.startsWith('/') && !parsed.path.includes('\0') ? parsed.path : null
     }
 
-    private async runDirectoryProbe (op: 'list'|'path', key = '', executable = '', socketPath = ''): Promise<{ path?: string, sessions?: string[] }> {
+    async fitTmuxWindow (shell: russh.Channel, socketPath = '', executable = ''): Promise<void> {
+        const key = await this.shellIdentities.get(shell)
+        if (!key || this.destroying) { return }
+        for (const value of [socketPath, executable]) {
+            if (value && (!value.startsWith('/') || value.includes('\0'))) { return }
+        }
+        await this.runDirectoryProbe('fit', key, executable, socketPath)
+    }
+
+    private async runDirectoryProbe (op: 'list'|'path'|'fit', key = '', executable = '', socketPath = ''): Promise<{ path?: string, sessions?: string[] }> {
         if (!(this.ssh instanceof russh.AuthenticatedSSHClient)) { throw new Error('SSH is not connected') }
         const ssh = this.ssh
         let channel: russh.Channel|undefined
@@ -982,6 +992,9 @@ export class SSHSession {
     }
 
     async destroy (): Promise<void> {
+        if (this.destroying) { return }
+        this.destroying = true
+        this.open = false
         this.logger.info('Destroying')
         this.willDestroy.next()
         this.willDestroy.complete()
@@ -989,7 +1002,7 @@ export class SSHSession {
         this.ssh.disconnect()
     }
 
-    async openShellChannel (options: { x11: boolean }): Promise<russh.Channel> {
+    async openShellChannel (options: { x11: boolean, size?: { columns: number, rows: number } }): Promise<russh.Channel> {
         // Only channel creation is serialized, never interactive I/O. Capture the
         // new login session before a second tab on this transport can create a PTY.
         const previous = this.shellStartQueue
@@ -1032,30 +1045,35 @@ export class SSHSession {
         return null
     }
 
-    private async startShellChannel (options: { x11: boolean }): Promise<russh.Channel> {
+    private async startShellChannel (options: { x11: boolean, size?: { columns: number, rows: number } }): Promise<russh.Channel> {
         if (!(this.ssh instanceof russh.AuthenticatedSSHClient)) {
             throw new Error('Cannot open shell channel before auth')
         }
         const ch = await this.ssh.activateChannel(await this.ssh.openSessionChannel())
-        await ch.requestPTY('xterm-256color', {
-            columns: 80,
-            rows: 24,
-            pixHeight: 0,
-            pixWidth: 0,
-        })
-        if (options.x11) {
-            await ch.requestX11Forwarding({
-                singleConnection: false,
-                authProtocol: 'MIT-MAGIC-COOKIE-1',
-                authCookie: crypto.randomBytes(16).toString('hex'),
-                screenNumber: 0,
+        try {
+            await ch.requestPTY('xterm-256color', {
+                columns: options.size?.columns || 80,
+                rows: options.size?.rows || 24,
+                pixHeight: 0,
+                pixWidth: 0,
             })
+            if (options.x11) {
+                await ch.requestX11Forwarding({
+                    singleConnection: false,
+                    authProtocol: 'MIT-MAGIC-COOKIE-1',
+                    authCookie: crypto.randomBytes(16).toString('hex'),
+                    screenNumber: 0,
+                })
+            }
+            if (this.profile.options.agentForward) {
+                await ch.requestAgentForwarding()
+            }
+            await ch.requestShell()
+            return ch
+        } catch (error) {
+            await ch.close().catch(() => null)
+            throw error
         }
-        if (this.profile.options.agentForward) {
-            await ch.requestAgentForwarding()
-        }
-        await ch.requestShell()
-        return ch
     }
 
     private setupSocketChannelEvents (channel: russh.Channel, socket: Socket, logPrefix: string): void {

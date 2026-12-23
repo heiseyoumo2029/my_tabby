@@ -5,6 +5,7 @@ export class SSHConfigProvider extends ConfigProvider {
     defaults = {
         ssh: {
             warnOnClose: false,
+            autoFitTmuxWindow: true,
             winSCPPath: null,
             agentType: 'auto',
             agentPath: null,

@@ -679,7 +679,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
                 if (this.config.store.terminal.rightClick === 'paste') {
                     this.paste()
                 } else if (this.config.store.terminal.rightClick === 'clipboard') {
-                    if (this.frontend?.getSelection()) {
+                    if (this.frontend?.getSelection().trim() && !(this.config.store.terminal.protectFullscreenClipboard && this.frontend.isAlternateScreenActive())) {
                         this.frontend.copySelection()
                         this.frontend.clearSelection()
                     } else {
@@ -838,6 +838,8 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
         })
 
         this.attachSessionHandler(this.session.oscProcessor.copyRequested$, content => {
+            if (!content.trim() || !this.hasFocus || !document.hasFocus() ||
+                (this.config.store.terminal.protectFullscreenClipboard && this.frontend?.isAlternateScreenActive())) { return }
             this.platform.setClipboard({ text: content })
             this.notifications.notice(this.translate.instant('Copied'))
         })

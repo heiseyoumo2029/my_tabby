@@ -35,6 +35,7 @@ export class SFTPPanelComponent {
     @Input() session: SSHSession
     @Input() shellSession: SSHShellSession|null = null
     @Input() resolveWorkingDirectory?: () => Promise<string|null>
+    @Output() paneChosen = new EventEmitter<void>()
     @Output() closed = new EventEmitter<void>()
     sftp: SFTPSession
     fileList: SFTPFile[]|null = null
@@ -79,8 +80,14 @@ export class SFTPPanelComponent {
         }
     }
 
+    private navigationVersion = 0
+    private lastListedPath = '/'
+
+    ngOnDestroy (): void { this.navigationVersion++ }
+
     async navigate (newPath: string, fallbackOnError = true): Promise<void> {
-        const previousPath = this.path
+        const version = ++this.navigationVersion
+        const previousPath = this.lastListedPath
         this.path = newPath
         this.pathChange.next(this.path)
 
@@ -103,11 +110,15 @@ export class SFTPPanelComponent {
         this.fileList = null
         this.filteredFileList = []
         try {
-            this.fileList = await this.sftp.readdir(this.path)
+            const files = await this.sftp.readdir(newPath)
+            if (version !== this.navigationVersion) { return }
+            this.fileList = files
+            this.lastListedPath = newPath
         } catch (error) {
+            if (version !== this.navigationVersion) { return }
             this.notifications.error(error.message)
-            if (previousPath && fallbackOnError) {
-                this.navigate(previousPath, false)
+            if (previousPath !== newPath && fallbackOnError) {
+                await this.navigate(previousPath, false)
             }
             return
         }
@@ -128,6 +139,7 @@ export class SFTPPanelComponent {
     }
 
     async navigateToShellDirectory (): Promise<void> {
+        const version = ++this.navigationVersion
         let cwd: string|null|undefined = null
         try {
             cwd = this.resolveWorkingDirectory ? await this.resolveWorkingDirectory() : await this.shellSession?.getWorkingDirectory()
@@ -135,6 +147,7 @@ export class SFTPPanelComponent {
             this.notifications.error(error.message)
             return
         }
+        if (version !== this.navigationVersion) { return }
         if (!cwd) {
             this.notifications.error(this.translate.instant('Working directory is not available'))
             return
@@ -185,18 +198,20 @@ export class SFTPPanelComponent {
     }
 
     async navigateToTmuxPane (id: string): Promise<void> {
+        const version = ++this.navigationVersion
+        this.tmuxSelectedPane = id
+        this.tmuxSelectedPaneChange.emit(id)
+        this.paneChosen.emit()
         const socketPath = this.tmuxSocketPath
         const executable = this.tmuxExecutablePath
         try {
             const cwd = (await this.session.queryTmux(id, socketPath, executable)).replace(/\n$/, '')
-            if (socketPath !== this.tmuxSocketPath || executable !== this.tmuxExecutablePath) {
+            if (version !== this.navigationVersion || socketPath !== this.tmuxSocketPath || executable !== this.tmuxExecutablePath) {
                 return
             }
             if (!cwd.startsWith('/')) {
                 throw new Error('tmux did not return an absolute path')
             }
-            this.tmuxSelectedPane = id
-            this.tmuxSelectedPaneChange.emit(id)
             await this.navigate(cwd)
         } catch (error) {
             this.notifications.error(`${this.translate.instant('Could not get tmux pane directory')}: ${error.message}`)

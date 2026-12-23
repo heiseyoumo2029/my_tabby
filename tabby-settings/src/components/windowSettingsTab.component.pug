@@ -389,6 +389,11 @@ h3.mt-4(translate) Tabs
 
 .form-line
     .header
+        label.title(for='direct-tab-close', translate) Close tabs with X without confirmation
+    input#direct-tab-close.form-check-input(type='checkbox', [(ngModel)]='config.store.terminal.closeButtonWithoutConfirmation', (ngModelChange)='config.save()')
+
+.form-line
+    .header
         .title(translate) Close the window after closing the last tab
 
     toggle(

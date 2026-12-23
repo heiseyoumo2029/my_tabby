@@ -1,4 +1,4 @@
-/** Read-only Linux probe, run without a PTY on the interactive SSH transport. */
+/** Linux terminal probe (only the explicit fit operation can resize a tmux window), run without a PTY on the interactive SSH transport. */
 export const WORKING_DIRECTORY_PROBE = String.raw`
 import os, sys, json, subprocess
 
@@ -74,6 +74,18 @@ if p['name'].startswith('tmux'):
         if len(matches) != 1:
             result(error='Current tmux client was not found on the configured socket')
         _, tty, target = matches[0]
+        if op == 'fit':
+            # Resolve the window on THIS client, not tmux's most recently used
+            # client. -A is window-wide, so do not change policy on a window
+            # that already fills this terminal.
+            info = subprocess.check_output(command + ['display-message', '-p', '-c', tty, '-t', target + ':',
+                '#{window_id} #{window_width} #{window_height} #{client_width} #{client_height} #{status}'],
+                stderr=subprocess.PIPE, timeout=3).decode().split()
+            window, width, height, cols, rows, status = info
+            status_rows = 0 if status == 'off' else (int(status) if status.isdigit() else 1)
+            if window.startswith('@') and window[1:].isdigit() and (int(width) < int(cols) or int(height) < int(rows) - status_rows):
+                subprocess.check_output(command + ['resize-window', '-A', '-t', window], stderr=subprocess.PIPE, timeout=3)
+            result()
         output = subprocess.check_output(command + ['display-message', '-p', '-c', tty, '-t', target + ':', '#{pane_id}\t#{pane_current_path}'], stderr=subprocess.PIPE, timeout=3).decode().rstrip('\n')
         pane, cwd = output.split('\t', 1)
         if not pane.startswith('%') or not pane[1:].isdigit() or not cwd.startswith('/'):
@@ -83,6 +95,8 @@ if p['name'].startswith('tmux'):
         result(error='tmux: ' + e.stderr.decode(errors='replace').strip()[:256])
     except (OSError, subprocess.SubprocessError, ValueError) as e:
         result(error='Could not inspect current tmux client: ' + str(e))
+elif op == 'fit':
+    result()
 elif p['name'].lstrip('-') in ('bash', 'zsh', 'sh', 'dash', 'ksh', 'ksh93', 'mksh', 'fish', 'ash', 'csh', 'tcsh'):
     try:
         cwd = os.readlink('/proc/%s/cwd' % p['pid'])

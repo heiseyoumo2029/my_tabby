@@ -10,7 +10,9 @@ terminal-toolbar([tab]='this')
         button.btn.btn-sm.btn-link(type='button', (click)='copyConnectionDetail("host")', translate) Copy host
         button.btn.btn-sm.btn-link(type='button', (click)='copyConnectionDetail("port")', translate) Copy port
         button.btn.btn-sm.btn-link(type='button', (click)='copyConnectionDetail("address")', translate) Copy host and port
-        button.btn.btn-sm.btn-link(type='button', (click)='focusPathTerminal(); copyCurrentPath()', translate) Copy current path
+        button.btn.btn-sm.btn-link(type='button', (mousedown)='$event.preventDefault()', (click)='focusPathTerminal(); copyCurrentPath()', [attr.aria-busy]='copyingPath')
+            i.fas.fa-spinner.fa-spin.me-1(*ngIf='copyingPath')
+            span(translate) Copy current path
 
     .me-2.d-flex.align-items-center((click)='$event.stopPropagation()')
         select.form-select.form-select-sm([ngModel]='directoryMode', (ngModelChange)='directoryMode = $event; focusPathTerminal()', aria-label='Directory detection mode')
@@ -75,6 +77,7 @@ sftp-panel.bg-dark(
     [session]='sshSession!',
     [shellSession]='session',
     [cwdDetectionAvailable]='session?.supportsWorkingDirectory() ?? false',
+    (paneChosen)='focusPathTerminal()',
     (closed)='sftpPanelVisible = false; focusPathTerminal()'
 )
 

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types */
 import { Component, Input, Optional, Inject, HostBinding, HostListener, NgZone } from '@angular/core'
+import { TranslateService } from '@ngx-translate/core'
 import { auditTime } from 'rxjs'
 import { TabContextMenuItemProvider } from '../api/tabContextMenuProvider'
 import { BaseTabComponent } from './baseTab.component'
@@ -29,6 +30,7 @@ export class TabHeaderComponent extends BaseComponent {
         public app: AppService,
         public config: ConfigService,
         public hostApp: HostAppService,
+        private translate: TranslateService,
         private hotkeys: HotkeysService,
         private platform: PlatformService,
         private zone: NgZone,
@@ -76,6 +78,28 @@ export class TabHeaderComponent extends BaseComponent {
             }
         }
         return items.slice(1)
+    }
+
+    private closingFromButton = false
+
+    async closeFromButton (event: MouseEvent): Promise<void> {
+        event.stopPropagation()
+        const tab = this.tab
+        if (this.closingFromButton || tab.effectivelyPinned) { return }
+        this.closingFromButton = true
+        try {
+            if (!this.config.store.terminal.closeButtonWithoutConfirmation) {
+                const result = await this.platform.showMessageBox({
+                    type: 'warning', message: this.translate.instant('Close tab') + ': ' + (tab.customTitle || tab.title) + '?',
+                    buttons: [this.translate.instant('Cancel'), this.translate.instant('Close')],
+                    defaultId: 0, cancelId: 0,
+                })
+                if (result.response !== 1) { return }
+            }
+            await this.app.closeTab(tab)
+        } finally {
+            this.closingFromButton = false
+        }
     }
 
     onTabDragStart (tab: BaseTabComponent) {

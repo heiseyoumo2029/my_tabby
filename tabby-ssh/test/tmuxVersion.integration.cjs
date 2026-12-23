@@ -12,7 +12,7 @@ const vm = require('node:vm')
 const source = fs.readFileSync('tabby-ssh/src/session/ssh.ts', 'utf8')
 const tree = ts.createSourceFile('ssh.ts', source, ts.ScriptTarget.Latest, true)
 const type = tree.statements.find(x => ts.isClassDeclaration(x) && x.name.text === 'SSHSession')
-const methods = ['queryTmux', 'queryCurrentWorkingDirectory', 'runDirectoryProbe', 'openShellChannel',
+const methods = ['queryTmux', 'queryCurrentWorkingDirectory', 'runDirectoryProbe', 'fitTmuxWindow', 'openShellChannel',
     'startShellChannel', 'listLoginTerminals', 'bindLoginTerminal', 'shellStartQueue', 'shellIdentities', 'shellsStarted']
 const members = methods.map(name => type.members.find(x => x.name?.getText(tree) === name).getText(tree)).join('\n')
 const probeSource = fs.readFileSync('tabby-ssh/src/session/workingDirectoryProbe.ts', 'utf8')
@@ -25,6 +25,15 @@ const js = ts.transpileModule(`class QueryTest { ${members} }\nexports.QueryTest
 
 const moduleExports = {}
 vm.runInNewContext(js, { exports: moduleExports, russh, shellQuote, WORKING_DIRECTORY_PROBE: probeExports.WORKING_DIRECTORY_PROBE, Buffer, setTimeout, clearTimeout })
+
+// Exercise the production close path on the live channel without Angular UI.
+const shellTree = ts.createSourceFile('shell.ts', fs.readFileSync('tabby-ssh/src/session/shell.ts', 'utf8'), ts.ScriptTarget.Latest, true)
+const shellClass = shellTree.statements.find(x => ts.isClassDeclaration(x) && x.name.text === 'SSHShellSession')
+const destroy = shellClass.members.find(x => x.name?.getText(shellTree) === 'destroy').getText(shellTree)
+const closingShellJS = ts.transpileModule(`class Shell extends BaseSession { ${destroy} }; exports.Shell = Shell`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2020 },
+}).outputText
+vm.runInNewContext(closingShellJS, { exports: moduleExports, BaseSession: class { async destroy () {} } })
 
 async function main () {
     const version = execFileSync('tmux', ['-V'], { encoding: 'utf8' }).trim()
@@ -96,6 +105,23 @@ async function main () {
         assert.equal(await current(shell, socket), dirs[other])
         assert.equal(await current(shell, '', process.env.TMUX_BINARY), dirs[other])
         assert.equal(await current(shell, socket, process.env.TMUX_BINARY), dirs[other])
+        assert.equal(await current(sibling), second)
+        const window = tmux(['display-message', '-p', '-t', panes[0], '#{window_id}']).trim()
+        const width = () => Number(tmux(['display-message', '-p', '-t', window, '#{window_width}']))
+        tmux(['resize-window', '-t', window, '-x', '52', '-y', '18'])
+        await query.fitTmuxWindow(sibling, socket, process.env.TMUX_BINARY)
+        assert.equal(width(), 52, 'ordinary sibling tab must not resize another tab')
+        await query.fitTmuxWindow(shell, socket, process.env.TMUX_BINARY)
+        assert.equal(width(), 80, 'fit the bound client window to its attached terminal')
+        const closing = new moduleExports.Shell()
+        let releases = 0
+        Object.assign(closing, { shell, referenced: true, ssh: { unref () { releases++ } },
+            subscriptions: { unsubscribe () {} }, serviceMessage: { complete () {} } })
+        await Promise.all([closing.destroy(), closing.destroy()])
+        assert.equal(releases, 1)
+        shell = null
+        for (let i = 0; i < 30 && tmux(['list-clients']).trim(); i++) await new Promise(resolve => setTimeout(resolve, 100))
+        assert.equal(tmux(['list-clients']).trim(), '')
         assert.equal(await current(sibling), second)
         console.log(`${version}: discovered ${panes.length} panes and their working directories over SSH`)
     } finally {

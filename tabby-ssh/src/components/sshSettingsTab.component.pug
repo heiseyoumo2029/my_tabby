@@ -2,6 +2,12 @@ h3 SSH
 
 .form-line
     .header
+        .title(translate) Fit undersized tmux windows automatically
+        .description(translate) Resize the active window to the largest attached client
+    toggle([(ngModel)]='config.store.ssh.autoFitTmuxWindow', (ngModelChange)='config.save()')
+
+.form-line
+    .header
         .title(translate) Warn when closing active connections
     toggle(
         [(ngModel)]='config.store.ssh.warnOnClose',

@@ -27,6 +27,6 @@ profile-icon(
 .buttons
     button(*ngIf='!config.store.terminal.hideTabOptionsButton',(click)='onContextMenu($event)') !{require('../icons/tab-options.svg')}
 
-    button(*ngIf='!config.store.terminal.hideCloseButton && !tab.effectivelyPinned',(click)='app.closeTab(tab, true)') &times;
+    button(*ngIf='!config.store.terminal.hideCloseButton && !tab.effectivelyPinned',type='button', (dblclick)='$event.stopPropagation()', (click)='closeFromButton($event)') &times;
 
 ng-content

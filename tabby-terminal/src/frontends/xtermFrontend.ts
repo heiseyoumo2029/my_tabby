@@ -130,7 +130,9 @@ export class XTermFrontend extends Frontend {
         })
         this.xterm.onSelectionChange(() => {
             if (this.getSelection()) {
-                if (this.copyOnSelect && !this.preventNextOnSelectionChangeEvent) {
+                if (this.copyOnSelect && !this.preventNextOnSelectionChangeEvent &&
+                    !(this.configService.store.terminal.protectFullscreenClipboard && this.isAlternateScreenActive()) &&
+                    document.hasFocus() && document.activeElement === this.xterm.textarea) {
                     this.copySelection()
                 }
                 this.preventNextOnSelectionChangeEvent = false
@@ -443,6 +445,8 @@ export class XTermFrontend extends Frontend {
     clearSelection (): void {
         this.xterm.clearSelection()
     }
+
+    focusNow (): void { this.xterm.focus() }
 
     focus (): void {
         setTimeout(() => this.xterm.focus())

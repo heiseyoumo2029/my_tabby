@@ -1,4 +1,4 @@
-import { Observable, Subject } from 'rxjs'
+import { Observable, Subject, Subscription } from 'rxjs'
 import stripAnsi from 'strip-ansi'
 import { Injector } from '@angular/core'
 import { LogService } from 'tabby-core'
@@ -12,6 +12,9 @@ export class SSHShellSession extends BaseSession {
     shell?: russh.Channel
     get serviceMessage$ (): Observable<string> { return this.serviceMessage }
     private serviceMessage = new Subject<string>()
+    private subscriptions = new Subscription()
+    private referenced = false
+    private disposed = false
     private ssh: SSHSession|null
 
     constructor (
@@ -22,29 +25,34 @@ export class SSHShellSession extends BaseSession {
         super(injector.get(LogService).create(`ssh-shell-${profile.options.host}-${profile.options.port}`))
         this.ssh = ssh
         this.setLoginScriptsOptions(this.profile.options)
-        this.ssh.serviceMessage$.subscribe(m => this.serviceMessage.next(m))
+        this.subscriptions.add(this.ssh.serviceMessage$.subscribe(m => this.serviceMessage.next(m)))
         this.middleware.push(new UTF8SplitterMiddleware())
         this.middleware.push(new InputProcessor(profile.options.input))
     }
 
-    async start (): Promise<void> {
+    async start (size?: { columns: number, rows: number }): Promise<void> {
         if (!this.ssh) {
             throw new Error('SSH session not set')
         }
 
         this.ssh.ref()
-        this.ssh.willDestroy$.subscribe(() => {
-            this.destroy()
-        })
+        this.referenced = true
+        this.subscriptions.add(this.ssh.willDestroy$.subscribe(() => { void this.destroy() }))
 
         this.logger.debug('Opening shell')
 
         try {
-            this.shell = await this.ssh.openShellChannel({ x11: this.profile.options.x11 })
+            const ch = await this.ssh.openShellChannel({ x11: this.profile.options.x11, size })
+            if (this.disposed) {
+                await ch.close().catch(() => null)
+                throw new Error('Shell closed while opening')
+            }
+            this.shell = ch
         } catch (err) {
             if (err.toString().includes('Unable to request X11')) {
                 this.emitServiceMessage('    Make sure `xauth` is installed on the remote side')
             }
+            await this.destroy()
             throw new Error(`Remote rejected opening a shell channel: ${err}`)
         }
 
@@ -53,16 +61,19 @@ export class SSHShellSession extends BaseSession {
 
         this.loginScriptProcessor?.executeUnconditionalScripts()
 
-        this.shell.data$.subscribe(data => {
+        const channel = this.shell
+        this.subscriptions.add(channel.data$.subscribe(data => {
             this.emitOutput(Buffer.from(data))
-        })
+        }))
 
-        this.shell.eof$.subscribe(() => {
+        const ended = () => {
             this.logger.info('Shell session ended')
             if (this.open) {
                 this.destroy()
             }
-        })
+        }
+        this.subscriptions.add(channel.eof$.subscribe(ended))
+        this.subscriptions.add(channel.closed$.subscribe(ended))
     }
 
     emitServiceMessage (msg: string): void {
@@ -90,12 +101,21 @@ export class SSHShellSession extends BaseSession {
     }
 
     async destroy (): Promise<void> {
-        this.logger.debug('Closing shell')
+        if (this.disposed) { return }
+        this.disposed = true
+        this.subscriptions.unsubscribe()
         this.serviceMessage.complete()
-        this.kill()
-        this.ssh?.unref()
+        const channel = this.shell
+        this.shell = undefined
+        const ssh = this.ssh
         this.ssh = null
-        await super.destroy()
+        try {
+            const closed = channel?.close().catch(() => null)
+            await super.destroy()
+            await closed
+        } finally {
+            if (this.referenced) { ssh?.unref() }
+        }
     }
 
     async getChildProcesses (): Promise<any[]> {

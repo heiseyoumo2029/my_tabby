@@ -20,10 +20,15 @@ class SplitTabComponent {
     getFocusedTab () { return this.focused }
     focus (pane) { this.focused = pane }
 }
-const program = `class Copy { ${copy} ${focus} ${finish} } class Destination { ${confirm} ${cancel} }\nexports.Copy = Copy; exports.Destination = Destination`
+const modalMember = name => method('tabby-ssh/src/components/sftpTransferDestinationModal.component.ts', 'SFTPTransferDestinationModalComponent', name)
+const closeFromButton = method('tabby-core/src/components/tabHeader.component.ts', 'TabHeaderComponent', 'closeFromButton')
+const navigate = method('tabby-ssh/src/components/sftpPanel.component.ts', 'SFTPPanelComponent', 'navigate')
+const program = `class Copy { ${copy} ${focus} ${finish} } class Header { ${closeFromButton} } class Panel { ${navigate} }
+class Destination { ${modalMember('editVersion')}
+${modalMember('setDestination')} ${modalMember('suggestShellPath')} ${confirm} ${cancel} }\nexports.Panel = Panel; exports.Header = Header; exports.Copy = Copy; exports.Destination = Destination`
 const js = ts.transpileModule(program, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
 const moduleExports = {}
-vm.runInNewContext(js, { exports: moduleExports, path, SplitTabComponent })
+vm.runInNewContext(js, { exports: moduleExports, path, SplitTabComponent, sortSFTPFiles: files => files })
 
 async function main () {
     const copied = []
@@ -40,7 +45,7 @@ async function main () {
 
     const split = c.parent = new SplitTabComponent()
     let terminalFocus = 0
-    c.frontend = { focus () { terminalFocus++ } }
+    c.frontend = { focusNow () { terminalFocus++ } }
     const events = []
     const enter = { preventDefault () { events.push('prevent') }, stopPropagation () { events.push('stop') } }
     c.finishPathEdit({ ...enter, isComposing: true })
@@ -49,10 +54,10 @@ async function main () {
     assert.deepEqual(events, ['prevent', 'stop'])
     assert.equal(split.getFocusedTab(), c)
     c.focusPathTerminal()
-    assert.equal(terminalFocus, 1)
+    assert.equal(terminalFocus, 2)
     c.parent = null
     c.focusPathTerminal()
-    assert.equal(terminalFocus, 2)
+    assert.equal(terminalFocus, 3)
 
     const d = new moduleExports.Destination()
     const closed = []
@@ -70,6 +75,52 @@ async function main () {
     d.destinationPath = '/dir with spaces'
     await d.confirm()
     assert.equal(closed[0], '/dir with spaces')
+    let deliver
+    const suggest = d.suggestShellPath(() => new Promise(resolve => { deliver = resolve }))
+    d.setDestination('/typed')
+    deliver('/slow')
+    await suggest
+    assert.equal(d.destinationPath, '/typed')
+    d.session.openSFTP = async () => ({ stat: () => new Promise(resolve => { deliver = resolve }) })
+    const validating = d.confirm()
+    await Promise.resolve()
+    await new Promise(resolve => setImmediate(resolve))
+    d.setDestination('/changed')
+    deliver({ isDirectory: true })
+    await validating
+    assert.equal(closed.length, 1)
+
+    const h = new moduleExports.Header()
+    h.tab = { title: 'SSH' }
+    h.config = { store: { terminal: { closeButtonWithoutConfirmation: false } } }
+    let calls = 0
+    let prompts = 0
+    let choice = 0
+    h.translate = d.translate
+    h.platform = { showMessageBox: async () => { prompts++; return { response: choice } } }
+    h.app = { closeTab: async tab => { assert.equal(tab, h.tab); calls++ } }
+    const click = { stopPropagation () {} }
+    await h.closeFromButton(click)
+    assert.equal(calls, 0)
+    choice = 1
+    await h.closeFromButton(click)
+    h.config.store.terminal.closeButtonWithoutConfirmation = true
+    await h.closeFromButton(click)
+    assert.equal(prompts, 2)
+    assert.equal(calls, 2)
+
+    const panel = new moduleExports.Panel()
+    const pending = {}
+    Object.assign(panel, { navigationVersion: 0, pathChange: { next () {} }, clearFilter () {}, updateFilteredList () {},
+        sftp: { readdir: name => new Promise(resolve => { pending[name] = resolve }) } })
+    const a = panel.navigate('/a')
+    const b = panel.navigate('/b')
+    pending['/b'](['b'])
+    await b
+    pending['/a'](['a'])
+    await a
+    assert.equal(panel.path, '/b')
+    assert.deepEqual(panel.fileList, ['b'])
     d.cancel()
     assert.equal(closed[1], 'dismissed')
     console.log('sshControls: copy and destination validation passed')

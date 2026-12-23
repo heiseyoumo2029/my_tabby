@@ -2573,3 +2573,18 @@ msgstr ""
 msgctxt "[Dynamic] port forwarding"
 msgid "id.port-forwarding.dynamic"
 msgstr ""
+
+msgid "Close tabs with X without confirmation"
+msgstr ""
+
+msgid "Fit undersized tmux windows automatically"
+msgstr ""
+
+msgid "Resize the active window to the largest attached client"
+msgstr ""
+
+msgid "Protect clipboard in full-screen terminal apps"
+msgstr ""
+
+msgid "Require explicit copy instead of selection or remote clipboard writes"
+msgstr ""

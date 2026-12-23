@@ -1,6 +1,8 @@
 import * as russh from 'russh'
 import { marker as _ } from '@biesbjerg/ngx-translate-extract-marker'
 import colors from 'ansi-colors'
+import stripAnsi from 'strip-ansi'
+import { debounceTime, merge } from 'rxjs'
 import { Component, Injector, HostListener } from '@angular/core'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { Platform, ProfilesService, SplitTabComponent } from 'tabby-core'
@@ -39,6 +41,9 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     enableToolbar = true
     activeKIPrompt: KeyboardInteractivePrompt|null = null
     private connectingSSH = false
+    private disposed = false
+    private fitting = false
+    copyingPath = false
     private static reconnectingAllSSH = false
 
     get reconnectingAllSSH (): boolean { return SSHTabComponent.reconnectingAllSSH }
@@ -86,6 +91,27 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         })
 
         super.ngOnInit()
+        this.subscribeUntilDestroyed(merge(this.alternateScreenActive$, this.focused$, this.resize$).pipe(debounceTime(350)), () => {
+            void this.fitTmuxWindow()
+        })
+        this.destroyed$.subscribe(() => {
+            this.disposed = true
+            if (this.session && !this.session.open) { void this.session.destroy() }
+        })
+    }
+
+    private async fitTmuxWindow (): Promise<void> {
+        const shell = this.session?.shell
+        if (this.fitting || !shell || !this.session?.open || !this.hasFocus || !this.alternateScreenActive ||
+            !this.config.store.ssh.autoFitTmuxWindow || !this.sshSession) { return }
+        this.fitting = true
+        try {
+            await this.sshSession.fitTmuxWindow(shell, this.tmuxSocketPath, this.tmuxExecutablePath)
+        } catch (error) {
+            this.logger.debug('Skipped tmux window fit', error.message)
+        } finally {
+            this.fitting = false
+        }
     }
 
     async setupOneSession (injector: Injector, profile: SSHProfile, multiplex = true): Promise<SSHSession> {
@@ -200,15 +226,24 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         this.sshSession = await this.setupOneSession(this.injector, this.profile, multiplex)
         const session = new SSHShellSession(this.injector, this.sshSession, this.profile)
 
+        if (this.disposed) {
+            // Balance a temporary reference without affecting other tabs.
+            this.sshSession.ref()
+            this.sshSession.unref()
+            await session.destroy()
+            return
+        }
         this.setSession(session)
         this.attachSessionHandler(session.serviceMessage$, msg => {
-            msg = msg.replace(/\n/g, '\r\n      ')
-            this.write(`\r${colors.black.bgWhite(' SSH ')} ${msg}\r\n`)
-            session.resize(this.size.columns, this.size.rows)
+            // Once a shell is attached, local diagnostics must not change its
+            // cursor or screen (including during an asynchronous tmux redraw).
+            this.logger.info(stripAnsi(msg))
+            if (this.hasFocus) { this.notifications.info(stripAnsi(msg)) }
         })
 
-        await session.start()
+        await session.start(this.size)
 
+        if (this.session !== session || this.disposed) { return }
         this.session?.resize(this.size.columns, this.size.rows)
     }
 
@@ -222,6 +257,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             try {
                 await this.initializeSessionMaybeMultiplex(true)
             } catch {
+                if (this.disposed) { return }
                 try {
                     await this.initializeSessionMaybeMultiplex(false)
                 } catch (e) {
@@ -283,9 +319,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         // focus as well as DOM focus before any remote directory lookup starts.
         if (this.parent instanceof SplitTabComponent && this.parent.getFocusedTab() !== this) {
             this.parent.focus(this)
-        } else {
-            this.frontend?.focus()
         }
+        this.frontend?.focusNow()
     }
 
     finishPathEdit (event: KeyboardEvent): void {
@@ -296,8 +331,12 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     }
 
     async copyCurrentPath (): Promise<void> {
+        if (this.copyingPath) { return }
+        this.copyingPath = true
+        const shell = this.session
         try {
             const cwd = await this.resolveCurrentWorkingDirectory()
+            if (!this.hasFocus || !document.hasFocus() || shell !== this.session || this.disposed) { return }
             if (!cwd || !cwd.startsWith('/')) {
                 this.notifications.error(this.translate.instant(_('Working directory is not available; enable shell directory reporting or select a tmux pane')))
                 return
@@ -306,6 +345,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             this.notifications.notice(this.translate.instant(_('Copied')))
         } catch (error) {
             this.notifications.error(`${this.translate.instant(_('Could not detect working directory'))}: ${error.message}`)
+        } finally {
+            this.copyingPath = false
         }
     }
 

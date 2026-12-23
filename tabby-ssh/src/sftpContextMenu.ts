@@ -95,24 +95,14 @@ export class CommonSFTPContextMenu extends SFTPContextMenuItemProvider {
             }
             const sshSession = tab.sshSession
             const modal = this.ngbModal.open(SFTPTransferDestinationModalComponent)
-            modal.componentInstance.session = sshSession
-            let cwd: string|null = null
-            try { cwd = await tab.resolveCurrentWorkingDirectory() } catch { /* Manual selection remains available. */ }
-            modal.componentInstance.destinationPath = cwd?.startsWith('/') ? cwd : tab.sftpPath
-            modal.componentInstance.shellPath = cwd?.startsWith('/') ? cwd : ''
-            modal.componentInstance.sftpPath = tab.sftpPath
-            modal.componentInstance.tmuxSocketPath = tab.tmuxSocketPath
-            modal.componentInstance.tmuxExecutablePath = tab.tmuxExecutablePath
-            if (tab.directoryMode === 'manual' && !tab.manualWorkingDirectory && tab.tmuxSelectedPane) {
-                try {
-                    const tmuxPath = (await sshSession.queryTmux(tab.tmuxSelectedPane, tab.tmuxSocketPath, tab.tmuxExecutablePath)).replace(/\n$/, '')
-                    if (tmuxPath.startsWith('/')) { modal.componentInstance.destinationPath = tmuxPath }
-                } catch (error) {
-                    modal.componentInstance.error = `${this.translate.instant('Could not get tmux pane directory')}: ${error.message}`
-                }
-            }
-            modal.componentInstance.target = `${tab.profile.options.user}@${tab.profile.options.host}:${tab.profile.options.port ?? 22}`
-            modal.componentInstance.fileName = item.name
+            const dialog: SFTPTransferDestinationModalComponent = modal.componentInstance
+            dialog.session = sshSession
+            dialog.destinationPath = dialog.sftpPath = tab.sftpPath
+            dialog.tmuxSocketPath = tab.tmuxSocketPath
+            dialog.tmuxExecutablePath = tab.tmuxExecutablePath
+            dialog.target = `${tab.profile.options.user}@${tab.profile.options.host}:${tab.profile.options.port ?? 22}`
+            dialog.fileName = item.name
+            void dialog.suggestShellPath(tab.resolveCurrentWorkingDirectory)
             const directory: string|null = await modal.result.catch(() => null)
             if (typeof directory !== 'string') {
                 return

@@ -2708,3 +2708,18 @@ msgstr "手动选择目录"
 
 msgid "Could not detect working directory"
 msgstr "无法自动检测工作目录"
+
+msgid "Close tabs with X without confirmation"
+msgstr "点击 × 不再确认，直接关闭标签"
+
+msgid "Fit undersized tmux windows automatically"
+msgstr "自动放大过小的 tmux 窗口"
+
+msgid "Resize the active window to the largest attached client"
+msgstr "将活动窗口调整为已附加客户端中的最大尺寸"
+
+msgid "Protect clipboard in full-screen terminal apps"
+msgstr "保护全屏终端程序中的剪贴板"
+
+msgid "Require explicit copy instead of selection or remote clipboard writes"
+msgstr "仅显式复制更新剪贴板，禁用自动选区复制和远端剪贴板写入"

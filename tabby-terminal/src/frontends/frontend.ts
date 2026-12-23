@@ -71,6 +71,7 @@ export abstract class Frontend {
     abstract copySelection (): void
     abstract selectAll (): void
     abstract clearSelection (): void
+    focusNow (): void { this.focus() }
     abstract focus (): void
     abstract write (data: string): Promise<void>
     abstract clear (): void

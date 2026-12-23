@@ -129,6 +129,12 @@ div.mt-4
 
     .form-line
         .header
+            .title(translate) Protect clipboard in full-screen terminal apps
+            .description(translate) Require explicit copy instead of selection or remote clipboard writes
+        toggle([(ngModel)]='config.store.terminal.protectFullscreenClipboard', (ngModelChange)='config.save()')
+
+    .form-line
+        .header
             .title(translate) Copy with formatting
         toggle(
             [(ngModel)]='config.store.terminal.copyAsHTML',
