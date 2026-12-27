@@ -24,7 +24,9 @@ module.exports = async function checkSftpNavigation () {
     const sftp = {
         readdir: async () => [file],
         open: async () => {
-            const chunks = [new TextEncoder().encode('# Read\n\n' + 'paragraph\n\n'.repeat(200)), new Uint8Array()]
+            const markdown = '# Read\n\n> Note\n\n```text\n' + 'W'.repeat(500) + '\n```\n\n' +
+                '| A | B |\n|---|---|\n| 1 | 2 |\n\n' + 'paragraph\n\n'.repeat(200)
+            const chunks = [new TextEncoder().encode(markdown), new Uint8Array()]
             return { read: async () => chunks.shift(), close: async () => {} }
         },
     }
@@ -40,6 +42,9 @@ module.exports = async function checkSftpNavigation () {
         row.click()
         await flush()
         const body = host.querySelector('.preview-body')
+        const doc = body.querySelector('.markdown-document'), pre = doc.querySelector('pre')
+        check(getComputedStyle(pre).overflowX === 'auto' && pre.scrollWidth > pre.clientWidth, 'Long code lines should scroll inside the code block')
+        check(doc.scrollWidth <= doc.clientWidth + 1 && getComputedStyle(doc.querySelector('td')).borderTopStyle === 'solid', 'Markdown layout should contain tables and code')
         body.scrollTop = body.scrollHeight
         const back = host.querySelector('.preview-back')
         check(body.scrollTop > 0 && back.getBoundingClientRect().bottom <= body.getBoundingClientRect().top + 1, 'Preview return button scrolled out of its toolbar')

@@ -8,10 +8,10 @@ import { previewType, rasterMatches, readPreview, renderMarkdown } from '../sess
     template: `
         <p *ngIf="loading" translate>Loading</p>
         <div *ngIf="error" class="alert alert-warning">{{error | translate}}</div>
-        <article *ngIf="html !== null" [innerHTML]="html"></article>
+        <article class="markdown-document" *ngIf="html !== null" [innerHTML]="html"></article>
         <img *ngIf="image" [src]="image" [alt]="item.name" (error)="image = null; error = 'Cannot decode image'">
     `,
-    styles: [':host {display:block;overflow-wrap:anywhere} img {max-width:100%;height:auto}'],
+    styleUrls: ['./sftpPreview.component.scss'],
 })
 export class SFTPPreviewComponent implements OnChanges, OnDestroy {
     @Input() item: SFTPFile

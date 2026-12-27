@@ -25,6 +25,13 @@ async function main () {
     assert.equal(doc.querySelector('h1').textContent, 'Heading')
     assert.equal(doc.querySelector('strong').textContent, 'safe')
     assert.equal(doc.querySelector('a,img,script,[src],[href]'), null)
+    // Presentation must not require attributes, remote resources or trusted HTML.
+    doc.innerHTML = preview.renderMarkdown('> quote\n\n| name | value |\n|---|---|\n| a | b |\n\n```js\n<plain>\n```\n\n<input class="remote">')
+    assert.equal(doc.querySelector('blockquote').textContent.trim(), 'quote')
+    assert.equal(doc.querySelector('tbody td').textContent, 'a')
+    assert.equal(doc.querySelector('pre code').textContent.trim(), '<plain>')
+    assert.equal(doc.querySelector('input, plain'), null)
+    assert.ok([...doc.querySelectorAll('*')].every(el => el.attributes.length === 0))
     assert.equal(preview.previewType('x.MD'), 'markdown')
     assert.equal(preview.previewType('x.SVG'), null)
     assert.equal(preview.previewType('x.constructor'), null)
