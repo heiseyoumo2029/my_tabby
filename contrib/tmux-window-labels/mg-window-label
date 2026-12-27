@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Refresh native tmux pane labels once per status update, not once per draw per tab."""
+import os
+import re
+import subprocess
+import sys
+import zlib
+from collections import deque
+from pathlib import Path
+
+
+def stat_fields(pid):
+    # comm can contain spaces and parentheses; fields 5, 7, 8 are pgrp, tty, tpgid.
+    fields = Path(f'/proc/{pid}/stat').read_bytes().rsplit(b') ', 1)[1].split()
+    return int(fields[2]), int(fields[4]), int(fields[5])
+
+
+def children(pid):
+    # mgraftcp is a Go program; the spawning thread need not be its leader.
+    for f in Path(f'/proc/{pid}/task').glob('*/children'):
+        try:
+            yield from map(int, f.read_bytes().split())
+        except OSError:
+            continue
+
+
+def name_for(pid):
+    _, terminal, root = stat_fields(pid)
+    if root <= 0 or not terminal or Path(f'/proc/{root}/comm').read_bytes().strip() != b'mgraftcp':
+        return ''
+    jobs = deque(children(root))
+    visited = set()
+    first = ''
+    while jobs and len(visited) < 48:
+        child = jobs.popleft()
+        if child in visited:
+            continue
+        visited.add(child)
+        try:
+            group, tty, _ = stat_fields(child)
+            if (group, tty) != (root, terminal):
+                continue
+            name = Path(f'/proc/{child}/comm').read_text(errors='replace').strip()
+            first = first or name
+            if name in ('node', 'nodejs', 'bun'):
+                with open(f'/proc/{child}/cmdline', 'rb') as f:
+                    argv = f.read(2048).split(b'\0', 2)
+                entry = argv[1] if len(argv) > 1 else b''
+                if entry.endswith((b'/@anthropic-ai/claude-code/cli.js', b'/bin/claude')):
+                    return 'claude'
+                if entry.endswith((b'/@openai/codex/bin/codex.js', b'/bin/codex')):
+                    return 'codex'
+            if name in ('mgraftcp', 'sh', 'bash', 'zsh', 'env', 'node', 'nodejs', 'bun'):
+                jobs.extend(children(child))
+            else:
+                return name
+        except (OSError, ValueError, IndexError):
+            continue
+    return first
+
+
+# Light foregrounds remain legible against the normal and active dark backgrounds.
+PALETTE = (81, 215, 151, 219, 117, 192, 222, 159, 183, 253, 210, 122)
+
+
+def load_colors():
+    result = {}
+    try:
+        lines = Path(__file__).with_name('window-labels.colors').read_text().splitlines()
+    except FileNotFoundError:
+        return result
+    for line in lines:
+        row = line.split()
+        if len(row) != 2 or row[0].startswith('#'):
+            continue
+        name, color = row
+        indexed = re.fullmatch(r'colour([0-9]{1,3})', color)
+        if (indexed and int(indexed[1]) <= 255 or color in ('auto', 'default')
+                or re.fullmatch(r'#[0-9a-fA-F]{6}', color)):
+            result[name] = color
+    return result
+
+
+def foreground(name, colors):
+    if not name:
+        return ''
+    color = colors.get(name, colors.get('*', 'default'))
+    if color == 'auto':
+        slot = zlib.crc32(name.encode('utf-8')) % len(PALETTE)
+        return 'colour%d' % PALETTE[slot]
+    return '' if color == 'default' else color
+
+
+def update(socket):
+    tmux = ['tmux', '-S', socket]
+    rules = {}
+    for line in Path(__file__).with_name('window-labels.map').read_text().splitlines():
+        row = line.strip().split(maxsplit=1)
+        if len(row) == 2 and not row[0].startswith('#'):
+            rules[row[0]] = row[1]
+    colors = load_colors()
+    fmt = '#{pane_id}\t#{pane_pid}\t#{pane_current_command}\t#{@mg-window-app}\t#{@mg-window-fg}'
+    listing = subprocess.check_output(tmux + ['list-windows', '-a', '-F', fmt], timeout=4).decode(errors='replace')
+    changes = []
+    for line in set(listing.splitlines()):
+        parts = line.split('\t')
+        if len(parts) != 5:
+            continue
+        pane, pid, command, old_app, old_fg = parts
+        if not re.fullmatch(r'%\d+', pane) or not pid.isdecimal():
+            continue
+        # Direct programs need no /proc walk. Paths such as ./bin/gost map to gost.
+        raw = os.path.basename(command)
+        label = ''
+        if command == 'mgraftcp':
+            try:
+                raw = name_for(int(pid))
+            except (OSError, ValueError, IndexError):
+                raw = ''
+            # An alias is presentation only: it must never change the color key.
+            label = re.sub(r'[^\w .+\-]', '', rules.get(raw, raw))[:36] or '?'
+        for key, old, new in (('@mg-window-app', old_app, label),
+                              ('@mg-window-fg', old_fg, foreground(raw, colors))):
+            if old != new:
+                if new:
+                    changes.extend([';', 'set-option', '-p', '-t', pane, key, new])
+                else:
+                    changes.extend([';', 'set-option', '-pu', '-t', pane, key])
+    if changes:
+        subprocess.run(tmux + changes[1:], timeout=4, check=False, stdout=subprocess.DEVNULL)
+
+
+if __name__ == '__main__' and len(sys.argv) == 2 and os.path.isabs(sys.argv[1]):
+    try:
+        update(sys.argv[1])
+    except (OSError, subprocess.SubprocessError):
+        pass  # tmux is exiting, or the socket/permissions changed.

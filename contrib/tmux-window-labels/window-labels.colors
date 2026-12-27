@@ -1,0 +1,9 @@
+# 实际进程名 → tmux 前景色（不是窗口名或别名）。颜色也可写 #RRGGBB。
+codex       colour81
+claude      colour215
+claude-code colour215
+bash        colour151
+zsh         colour151
+fish        colour151
+# 其他进程按名字稳定分配颜色；改为 default 则沿用原主题。
+*           auto
