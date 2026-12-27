@@ -53,7 +53,10 @@ export class MemoShortcuts extends TerminalDecorator {
                 !event.target.classList.contains('xterm-helper-textarea') || event.target.dataset.tabbyComposing ||
                 this.dialogs.hasOpenModals()) { return }
             if (!event.ctrlKey && !event.altKey && !event.metaKey && !/^F\d+$/.test(event.key)) { return }
-            const key = getKeyName({ key: event.key, code: event.code, time: event.timeStamp })
+            const key = getKeyName({
+                eventName: event.type, key: event.key, code: event.code,
+                time: event.timeStamp, registrationTime: performance.now(),
+            })
             // getKeystrokeName uses native modifier spelling/order; normalize for portable JSON.
             const keys = [event.ctrlKey && 'Ctrl', event.metaKey && metaKeyName, event.altKey && altKeyName, event.shiftKey && 'Shift', key]
                 .filter((k): k is string => !!k)

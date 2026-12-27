@@ -83,7 +83,7 @@ async function main () {
 
     config.store.terminal.commandMemo = [command]
     new MemoShortcuts(config, hotkeys, dialogs).attach(sessionTab)
-    const event = { key: 'j', code: 'KeyJ', target: textarea, ctrlKey: true, altKey: true,
+    const event = { type: 'keydown', timeStamp: 42, key: 'j', code: 'KeyJ', target: textarea, ctrlKey: true, altKey: true,
         getModifierState: () => false, preventDefault () {}, stopImmediatePropagation () {} }
     sessionTab.press(event)
     sessionTab.press({ ...event, repeat: true })

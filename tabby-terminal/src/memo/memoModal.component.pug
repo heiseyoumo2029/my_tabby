@@ -11,7 +11,7 @@
     .alert.alert-warning(*ngIf='error', role='alert') {{error | translate}}
     p(*ngIf='!entries.length', translate) No entries yet. Add a command or terminal key sequence below.
     input.form-control.mb-2(*ngIf='entries.length', type='search', [(ngModel)]='filter', [placeholder]='"Filter entries" | translate', [attr.aria-label]='"Filter entries" | translate')
-    .memo-entry.py-2(*ngFor='let entry of entries; let i = index', [hidden]='filter && !(entry.title + " " + entry.value + " " + entry.shortcut).toLowerCase().includes(filter.toLowerCase())')
+    .memo-entry.py-2(*ngFor='let entry of entries; let i = index', [hidden]='!!filter && !(entry.title + " " + entry.value + " " + entry.shortcut).toLowerCase().includes(filter.toLowerCase())')
         .d-flex.gap-2.mb-2
             input.form-control([placeholder]='"Name" | translate', [attr.aria-label]='"Name" | translate', maxlength='100', [(ngModel)]='entry.title')
             select.form-select.w-auto([(ngModel)]='entry.kind', [attr.aria-label]='"Input type" | translate')
