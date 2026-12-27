@@ -2903,3 +2903,18 @@ msgstr "珊瑚晨光"
 
 msgid "Glacier Ice"
 msgstr "冰川"
+
+msgid "Side by side"
+msgstr "左右分屏"
+
+msgid "Top and bottom"
+msgstr "上下分屏"
+
+msgid "Close file manager"
+msgstr "关闭文件管理"
+
+msgid "Resize terminal and file manager"
+msgstr "调整终端和文件管理的分屏比例"
+
+msgid "Drag to resize; double-click for equal panes"
+msgstr "拖动调整大小；双击恢复均分"

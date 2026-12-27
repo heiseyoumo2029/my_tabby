@@ -63,7 +63,17 @@ terminal-toolbar([tab]='this')
         span(translate) Ports
 
 
-sftp-panel.bg-dark(
+ssh-workspace-divider(
+    *ngIf='splitLayout && session?.open && sshSession',
+    (focus)='activateFiles($event)',
+    [stacked]='stacked',
+    [share]='terminalShares[lastSplit]',
+    (shareChange)='terminalShares[lastSplit] = $event',
+    [attr.aria-label]='"Resize terminal and file manager" | translate',
+    [title]='"Drag to resize; double-click for equal panes" | translate'
+)
+
+sftp-panel(
     tabindex="-1",
     [layout]="layout",
     (mousedown)="activateFiles($event)",

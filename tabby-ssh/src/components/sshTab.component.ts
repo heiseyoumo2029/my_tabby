@@ -16,8 +16,7 @@ import { SSHMultiplexerService } from '../services/sshMultiplexer.service'
 import { SFTPSortDirection, SFTPSortField } from '../session/sftpSort'
 
 import { commandSlots, commandId, commandInput } from '../session/shellCommands'
-
-type WorkspaceLayout = 'terminal'|'split'|'files'
+import type { SplitLayout, WorkspaceLayout } from './workspaceDivider.component'
 
 /** @hidden */
 @Component({
@@ -34,7 +33,13 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     sshSession: SSHSession|null = null
     session: SSHShellSession|null = null
     layout: WorkspaceLayout = 'terminal'
-    @HostBinding('class.workspace-split') get splitLayout (): boolean { return this.layout === 'split' }
+    lastSplit: SplitLayout = 'split'
+    readonly terminalShares: Record<SplitLayout, number> = { split: 50, stacked: 50 }
+
+    @HostBinding('class.workspace-split') get splitLayout (): boolean { return this.layout === 'split' || this.layout === 'stacked' }
+    @HostBinding('class.workspace-stacked') get stacked (): boolean { return this.layout === 'stacked' }
+    @HostBinding('style.--ssh-terminal-track') get terminalTrack (): string { return this.terminalShares[this.lastSplit] + 'fr' }
+    @HostBinding('style.--ssh-files-track') get filesTrack (): string { return (100 - this.terminalShares[this.lastSplit]) + 'fr' }
     @HostBinding('class.workspace-files') get fileLayout (): boolean { return this.layout === 'files' }
     private refreshClient = false
     private fitAgain = false
@@ -465,20 +470,21 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     }
 
     get terminalInputEnabled (): boolean {
-        return !this.activeKIPrompt && !this.fileLayout && (!this.splitLayout || !document.activeElement?.closest('sftp-panel'))
+        return !this.activeKIPrompt && !this.fileLayout && (!this.splitLayout || !document.activeElement?.closest('sftp-panel, ssh-workspace-divider'))
     }
 
-    activateFiles (event: MouseEvent): void {
+    activateFiles (event: Event): void {
         if (this.parent instanceof SplitTabComponent && this.parent.getFocusedTab() !== this) {
             (event.currentTarget as HTMLElement).focus()
             this.parent.focus(this)
         }
     }
 
-    openSFTP (): void { this.setLayout('split') }
+    openSFTP (): void { this.setLayout(this.lastSplit) }
 
     setLayout (layout: WorkspaceLayout): void {
         if (layout !== 'terminal' && !this.session?.open) { return }
+        if (layout === 'stacked' || layout === 'split') { this.lastSplit = layout }
         this.layout = layout
         if (layout === 'terminal') {
             // In files-only mode the textarea is still hidden until the view updates.

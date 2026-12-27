@@ -3,6 +3,7 @@ import { posix as path } from 'path'
 import { Component, Input, Output, EventEmitter, Inject, Optional } from '@angular/core'
 import { FileUpload, FileDownload, DirectoryUpload, DirectoryDownload, MenuItemOptions, NotificationsService, PlatformService, TranslateService } from 'tabby-core'
 import { SFTPSession, SFTPFile } from '../session/sftp'
+import type { WorkspaceLayout } from './workspaceDivider.component'
 import { previewType } from '../session/filePreview'
 import { SSHSession } from '../session/ssh'
 import { SSHShellSession } from '../session/shell'
@@ -33,8 +34,8 @@ class FolderFileDownload extends FileDownload {
     styleUrls: ['./sftpPanel.component.scss'],
 })
 export class SFTPPanelComponent {
-    @Input() layout: 'terminal'|'split'|'files' = 'split'
-    @Output() layoutChange = new EventEmitter<'terminal'|'split'|'files'>()
+    @Input() layout: WorkspaceLayout = 'split'
+    @Output() layoutChange = new EventEmitter<WorkspaceLayout>()
     preview: SFTPFile|null = null
     @Input() session: SSHSession
     @Input() shellSession: SSHShellSession|null = null

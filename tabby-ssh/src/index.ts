@@ -13,6 +13,7 @@ import { SSHPortForwardingModalComponent } from './components/sshPortForwardingM
 import { SSHPortForwardingConfigComponent } from './components/sshPortForwardingConfig.component'
 import { SSHSettingsTabComponent } from './components/sshSettingsTab.component'
 import { SSHTabComponent } from './components/sshTab.component'
+import { WorkspaceDividerComponent } from './components/workspaceDivider.component'
 import { SFTPPreviewComponent } from './components/sftpPreview.component'
 import { SFTPPanelComponent } from './components/sftpPanel.component'
 import { SFTPDeleteModalComponent } from './components/sftpDeleteModal.component'
@@ -61,6 +62,7 @@ import { SFTPTransferDestinationModalComponent } from './components/sftpTransfer
         SSHTabComponent,
         SFTPPanelComponent,
         SFTPPreviewComponent,
+        WorkspaceDividerComponent,
         KeyboardInteractiveAuthComponent,
         HostKeyPromptModalComponent,
     ],

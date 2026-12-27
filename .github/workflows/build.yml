@@ -76,7 +76,7 @@ jobs:
           TEST_SSH_KEY: ${{ runner.temp }}/test-ssh/client
 
   ime:
-    name: Fast IME input (Chromium and xterm)
+    name: Terminal input and workspace interaction (Chromium)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -85,7 +85,8 @@ jobs:
           node-version: 22
       - name: Check rapid preedit and committed terminal data
         run: |
-          npm install --prefix "$RUNNER_TEMP/ime" --no-save --no-package-lock typescript@5.2.2 puppeteer-core@24.10.2 @xterm/xterm@5.4.0
+          npm install --prefix "$RUNNER_TEMP/ime" --no-save --no-package-lock typescript@5.2.2 puppeteer-core@24.10.2 @xterm/xterm@5.4.0 sass@1.63.4
+          NODE_PATH="$RUNNER_TEMP/ime/node_modules" node tabby-ssh/test/workspaceDivider.browser.cjs
           NODE_PATH="$RUNNER_TEMP/ime/node_modules" node tabby-terminal/test/commandMemo.test.cjs
           NODE_PATH="$RUNNER_TEMP/ime/node_modules" node tabby-terminal/test/fastComposition.browser.cjs
 

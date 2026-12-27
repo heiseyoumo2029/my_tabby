@@ -1,7 +1,11 @@
 .workspace-bar
-    button.btn.btn-sm.btn-link(type='button', (click)='closed.emit()', translate) Terminal only
-    button.btn.btn-sm.btn-link(type='button', [class.active]='layout === "split"', (click)='layoutChange.emit("split")', translate) Split view
-    button.btn.btn-sm.btn-link(type='button', [class.active]='layout === "files"', (click)='layoutChange.emit("files")', translate) Files only
+    .workspace-modes
+        button.btn.btn-sm.btn-link(type='button', (click)='close()', translate) Terminal only
+        button.btn.btn-sm.btn-link(type='button', [attr.aria-pressed]='layout === "split"', (click)='layoutChange.emit("split")', translate) Side by side
+        button.btn.btn-sm.btn-link(type='button', [attr.aria-pressed]='layout === "stacked"', (click)='layoutChange.emit("stacked")', translate) Top and bottom
+        button.btn.btn-sm.btn-link(type='button', [attr.aria-pressed]='layout === "files"', (click)='layoutChange.emit("files")', translate) Files only
+    button.btn.btn-sm.workspace-close(type='button', [attr.aria-label]='"Close file manager" | translate', [title]='"Close file manager" | translate', (click)='close()')
+        span(aria-hidden='true') ×
 .header(*ngIf='!preview && sftp')
     input.form-control.flex-grow-1.w-0(
         *ngIf='editingPath !== null',
@@ -19,7 +23,7 @@
             (click)='navigate(segment.path)'
         ) {{segment.name}}
 
-    .breadcrumb-spacer.flex-grow-1.h-100((dblclick)='editPath()')
+    .breadcrumb-spacer.flex-grow-1.align-self-stretch((dblclick)='editPath()')
 
     button.btn.btn-link.btn-sm.flex-shrink-0.d-flex((click)='navigateToShellDirectory()')
         i.fas.fa-crosshairs.me-1
@@ -75,8 +79,6 @@
     button.btn.btn-link.btn-sm.flex-shrink-0.d-flex((click)='uploadFolder()')
         i.fas.fa-upload.me-1
         div(translate) Upload folder
-
-    button.btn.btn-link.text-decoration-none((click)='close()') !{require('../../../tabby-core/src/icons/times.svg')}
 
 .filter-bar.px-3.py-2.border-bottom(*ngIf='showFilter && !preview')
     .input-group
