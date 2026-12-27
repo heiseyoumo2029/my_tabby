@@ -62,6 +62,8 @@ async function main () {
             assert.match(result.html, /<strong>bold<\/strong>/)
             assert.doesNotMatch(result.html, /<img|invalid\.test/i)
             console.log('Packaged SSH Markdown preview passed')
+            await page.evaluate(require('./check-sftp-navigation.cjs'))
+            console.log('Packaged SFTP navigation, long preview and scrollable tmux menu passed')
         }
     } catch (error) {
         console.error('Electron startup diagnostics:', log.slice(-20000))

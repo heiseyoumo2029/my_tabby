@@ -2918,3 +2918,9 @@ msgstr "调整终端和文件管理的分屏比例"
 
 msgid "Drag to resize; double-click for equal panes"
 msgstr "拖动调整大小；双击恢复均分"
+
+msgid "Go back"
+msgstr "后退"
+
+msgid "Go forward"
+msgstr "前进"

@@ -22,13 +22,14 @@ class SplitTabComponent {
 }
 const modalMember = name => method('tabby-ssh/src/components/sftpTransferDestinationModal.component.ts', 'SFTPTransferDestinationModalComponent', name)
 const closeFromButton = method('tabby-core/src/components/tabHeader.component.ts', 'TabHeaderComponent', 'closeFromButton')
-const navigate = method('tabby-ssh/src/components/sftpPanel.component.ts', 'SFTPPanelComponent', 'navigate')
-const program = `class Copy { ${copy} ${focus} ${finish} } class Header { ${closeFromButton} } class Panel { ${navigate} }
+const panelMethods = ['history', 'cursor', 'navigate', 'showLocation', 'stepHistory', 'backToFiles',
+    'canGoForward', 'canGoBack', 'close'].map(name => method('tabby-ssh/src/components/sftpPanel.component.ts', 'SFTPPanelComponent', name)).join('\n')
+const program = `class Copy { ${copy} ${focus} ${finish} } class Header { ${closeFromButton} } class Panel { ${panelMethods} }
 class Destination { ${modalMember('editVersion')}
 ${modalMember('setDestination')} ${modalMember('suggestShellPath')} ${confirm} ${cancel} }\nexports.Panel = Panel; exports.Header = Header; exports.Copy = Copy; exports.Destination = Destination`
 const js = ts.transpileModule(program, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
 const moduleExports = {}
-vm.runInNewContext(js, { exports: moduleExports, path, SplitTabComponent, sortSFTPFiles: files => files })
+vm.runInNewContext(js, { exports: moduleExports, path, document: { activeElement: null }, SplitTabComponent, sortSFTPFiles: files => files })
 
 async function main () {
     const copied = []
@@ -121,6 +122,36 @@ async function main () {
     await a
     assert.equal(panel.path, '/b')
     assert.deepEqual(panel.fileList, ['b'])
+    assert.equal(panel.canGoBack, false, 'an obsolete directory read must not enter history')
+    panel.host = { nativeElement: { contains: () => false } }
+    panel.notifications = { error () {} }
+    panel.sftp.readdir = async name => {
+        if (name === '/unreadable') { throw new Error('permission denied') }
+        return []
+    }
+    await panel.navigate('/docs')
+    const file = { name: 'README.md', fullPath: '/docs/README.md' }
+    await panel.showLocation({ path: '/docs', file }, null)
+    const list = panel.fileList
+    panel.backToFiles()
+    assert.equal(panel.preview, null)
+    assert.equal(panel.fileList, list, 'return reuses the current directory listing')
+    assert.ok(panel.canGoForward)
+    await panel.stepHistory(1)
+    assert.equal(panel.preview, file)
+    await panel.stepHistory(-1)
+    await panel.navigate('/docs')
+    await panel.navigate('/unreadable')
+    assert.equal(panel.path, '/docs')
+    assert.ok(panel.canGoForward, 'refresh and failed navigation preserve forward history')
+    await panel.stepHistory(-1)
+    assert.equal(panel.path, '/b')
+    await panel.navigate('/new')
+    assert.equal(panel.canGoForward, false, 'a new destination drops the old forward branch')
+    let closes = 0
+    panel.closed = { emit () { closes++ } }
+    panel.close()
+    assert.equal(closes, 1)
     d.cancel()
     assert.equal(closed[1], 'dismissed')
     console.log('sshControls: copy and destination validation passed')

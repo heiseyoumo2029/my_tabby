@@ -1,6 +1,6 @@
 import * as C from 'constants'
 import { posix as path } from 'path'
-import { Component, Input, Output, EventEmitter, Inject, Optional } from '@angular/core'
+import { Component, Input, Output, EventEmitter, Inject, Optional, ElementRef, HostListener } from '@angular/core'
 import { FileUpload, FileDownload, DirectoryUpload, DirectoryDownload, MenuItemOptions, NotificationsService, PlatformService, TranslateService } from 'tabby-core'
 import { SFTPSession, SFTPFile } from '../session/sftp'
 import type { WorkspaceLayout } from './workspaceDivider.component'
@@ -11,6 +11,11 @@ import { SFTPSortDirection, SFTPSortField, sortSFTPFiles } from '../session/sftp
 import { SFTPContextMenuItemProvider } from '../api'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { SFTPCreateDirectoryModalComponent } from './sftpCreateDirectoryModal.component'
+
+interface PanelLocation {
+    path: string
+    file: SFTPFile|null
+}
 
 interface PathSegment {
     name: string
@@ -66,6 +71,7 @@ export class SFTPPanelComponent {
     tmuxPanes: { id: string, label: string }[] = []
 
     constructor (
+        private host: ElementRef<HTMLElement>,
         private ngbModal: NgbModal,
         private notifications: NotificationsService,
         private translate: TranslateService,
@@ -92,51 +98,104 @@ export class SFTPPanelComponent {
     }
 
     private navigationVersion = 0
-    private lastListedPath = '/'
+    private history: PanelLocation[] = []
+    private cursor = -1
+    private previewTrigger?: HTMLElement
+
+    get canGoBack (): boolean { return this.cursor > 0 }
+    get canGoForward (): boolean { return this.cursor + 1 < this.history.length }
 
     ngOnDestroy (): void { this.navigationVersion++ }
 
-    async navigate (newPath: string, fallbackOnError = true): Promise<void> {
+    navigate (newPath: string, fallbackOnError = true): Promise<void> {
+        return this.showLocation({ path: newPath, file: null }, null, true, fallbackOnError)
+    }
+
+    stepHistory (delta: -1|1): Promise<void> {
+        const index = this.cursor + delta
+        return this.history[index] ? this.showLocation(this.history[index], index) : Promise.resolve()
+    }
+
+    backToFiles (): void {
+        if (!this.preview) { return }
+        const previous = this.history[this.cursor - 1]
+        if (previous && !previous.file && previous.path === this.path) {
+            void this.stepHistory(-1)
+        } else {
+            void this.showLocation({ path: this.path, file: null }, null)
+        }
+    }
+
+    @HostListener('keydown.escape', ['$event'])
+    onPreviewEscape (event: KeyboardEvent): void {
+        if (!this.preview || event.isComposing || event.keyCode === 229 || event.defaultPrevented) { return }
+        event.preventDefault()
+        event.stopPropagation()
+        this.backToFiles()
+    }
+
+    // Keep the displayed directory and the history cursor together: neither moves
+    // until a remote read succeeds and is still the most recent request.
+    private async showLocation (target: PanelLocation, index: number|null, reload = false, fallbackOnError = false): Promise<void> {
         const version = ++this.navigationVersion
-        this.preview = null
-        const previousPath = this.lastListedPath
-        this.path = newPath
-        this.pathChange.next(this.path)
+        const changedDirectory = this.path !== target.path
+        if (changedDirectory || reload || !this.fileList) {
+            let files: SFTPFile[]
+            try {
+                files = await this.sftp.readdir(target.path)
+            } catch (error) {
+                if (version !== this.navigationVersion) { return }
+                this.notifications.error(error.message)
+                if (!this.fileList && fallbackOnError && target.path !== '/') {
+                    await this.navigate('/', false)
+                } else if (!this.fileList) { this.connectionError = error.message }
+                return
+            }
+            if (version !== this.navigationVersion) { return }
+            if (changedDirectory) {
+                this.clearFilter()
+                this.previewTrigger = undefined
+            }
+            this.path = target.path
+            this.pathChange.next(this.path)
+            this.pathSegments = []
+            for (let p = this.path; p !== '/' && p !== '.' && path.dirname(p) !== p; p = path.dirname(p)) {
+                this.pathSegments.unshift({ name: path.basename(p), path: p })
+            }
+            this.fileList = sortSFTPFiles(files, this.sortField, this.sortDirection)
+            this.updateFilteredList()
+            this.connectionError = ''
+        }
 
-        this.clearFilter()
+        const wasPreview = !!this.preview
+        // The active list row or forward button can become hidden/disabled. Keep
+        // Escape scoped to this panel, without moving focus from a different tab.
+        if (target.file && this.host.nativeElement.contains(document.activeElement)) {
+            this.host.nativeElement.focus({ preventScroll: true })
+        }
+        this.preview = target.file
+        if (index !== null) {
+            this.cursor = index
+        } else {
+            const current = this.history[this.cursor]
+            if (!current || current.path !== target.path || current.file?.fullPath !== target.file?.fullPath) {
+                this.history.splice(this.cursor + 1)
+                this.history.push(target)
+                if (this.history.length > 100) { this.history.shift() }
+                this.cursor = this.history.length - 1
+            }
+        }
 
-        let p = newPath
-        this.pathSegments = []
-        while (p !== '/' && p !== '.') {
-            this.pathSegments.unshift({
-                name: path.basename(p),
-                path: p,
+        if (wasPreview && !this.preview && this.host.nativeElement.contains(document.activeElement)) {
+            const host = this.host.nativeElement
+            host.focus({ preventScroll: true })
+            const row = this.previewTrigger
+            requestAnimationFrame(() => {
+                if (this.navigationVersion === version && document.activeElement === host && row?.isConnected) {
+                    row.focus({ preventScroll: true })
+                }
             })
-            const parent = path.dirname(p)
-            if (parent === p) {
-                break
-            }
-            p = parent
         }
-
-        this.fileList = null
-        this.filteredFileList = []
-        try {
-            const files = await this.sftp.readdir(newPath)
-            if (version !== this.navigationVersion) { return }
-            this.fileList = files
-            this.lastListedPath = newPath
-        } catch (error) {
-            if (version !== this.navigationVersion) { return }
-            this.notifications.error(error.message)
-            if (previousPath !== newPath && fallbackOnError) {
-                await this.navigate(previousPath, false)
-            }
-            return
-        }
-
-        this.fileList = sortSFTPFiles(this.fileList, this.sortField, this.sortDirection)
-        this.updateFilteredList()
     }
 
     selectSort (field: SFTPSortField, direction: SFTPSortDirection): void {
@@ -295,7 +354,7 @@ export class SFTPPanelComponent {
         this.navigate(path.dirname(this.path))
     }
 
-    async open (item: SFTPFile): Promise<void> {
+    async open (item: SFTPFile, row?: HTMLElement): Promise<void> {
         const version = ++this.navigationVersion
         try {
             const file = item.isSymlink ? await this.sftp.stat(item.fullPath) : item
@@ -303,7 +362,8 @@ export class SFTPPanelComponent {
             if (file.isDirectory) {
                 await this.navigate(item.fullPath)
             } else if (previewType(item.name)) {
-                this.preview = { ...item, size: file.size }
+                this.previewTrigger = row
+                await this.showLocation({ path: this.path, file: { ...item, size: file.size } }, null)
             } else {
                 await this.download(item.fullPath, file.mode, file.size)
             }
