@@ -1,0 +1,55 @@
+// CI only. Launch the packaged renderer on an isolated Windows runner, not the source tree.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { spawn, execFileSync } = require('node:child_process')
+const { setTimeout: delay } = require('node:timers/promises')
+const puppeteer = require('puppeteer-core')
+
+async function main () {
+    assert.equal(process.platform, 'win32')
+    const exe = path.resolve(process.argv[2])
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'tabby-startup-'))
+    const child = spawn(exe, ['--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', '--user-data-dir=' + temp], {
+        cwd: path.dirname(exe), env: { ...process.env, TABBY_CONFIG_DIRECTORY: temp, ELECTRON_ENABLE_LOGGING: '1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let log = '', endpoint, exited = false, browser
+    const capture = chunk => {
+        log = (log + chunk.toString()).slice(-80000)
+        endpoint ??= log.match(/DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[\w-]+)/)?.[1]
+    }
+    child.stdout.on('data', capture)
+    child.stderr.on('data', capture)
+    child.on('exit', () => { exited = true })
+    try {
+        for (let i = 0; !endpoint && !exited && i < 150; i++) { await delay(200) }
+        assert.ok(endpoint, 'Electron did not expose its loopback DevTools endpoint')
+        browser = await puppeteer.connect({ browserWSEndpoint: endpoint, defaultViewport: null, protocolTimeout: 15000 })
+        const target = await browser.waitForTarget(t => t.type() === 'page' && /index\.html/i.test(t.url()), { timeout: 30000 })
+        const page = await target.page()
+        const cdp = await page.createCDPSession()
+        cdp.on('Runtime.exceptionThrown', ({ exceptionDetails: e }) => console.error(e.exception?.description ?? e.text))
+        cdp.on('Runtime.consoleAPICalled', e => {
+            if (e.type === 'error') { console.error(...e.args.map(x => x.description ?? x.value)) }
+        })
+        await cdp.send('Runtime.enable')
+        await page.waitForFunction(() => document.querySelector('app-root .tab-bar') || window.safeModeReason, { timeout: 60000 })
+        const state = await page.evaluate(() => ({
+            ready: !!document.querySelector('app-root .tab-bar') && !document.querySelector('.preload-logo'),
+            safeMode: window.safeModeReason?.stack ?? String(window.safeModeReason ?? ''),
+            plugins: (window.pluginModules ?? []).map(p => p.pluginName),
+        }))
+        console.log('Packaged renderer:', state)
+        assert.equal(state.safeMode, '')
+        assert.ok(state.ready && ['core', 'terminal', 'ssh'].every(p => state.plugins.includes(p)), 'Missing shell UI or built-in plugins')
+    } catch (error) {
+        console.error('Electron startup diagnostics:', log.slice(-20000))
+        throw error
+    } finally {
+        browser?.disconnect()
+        if (child.pid && !exited) { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) }
+    }
+}
+main().catch(error => { console.error(error); process.exitCode = 1 })
