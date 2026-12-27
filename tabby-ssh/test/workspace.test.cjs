@@ -1,0 +1,59 @@
+// Linux CI installs these libraries in its isolated NODE_PATH.
+const fs = require('node:fs')
+const assert = require('node:assert/strict')
+const vm = require('node:vm')
+const ts = require('typescript')
+const { JSDOM } = require('jsdom')
+const { pathToFileURL } = require('node:url')
+
+function load (file, imports = {}) {
+    const source = fs.readFileSync(file, 'utf8')
+    const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } })
+    const exports = {}
+    vm.runInNewContext(outputText, { exports, Buffer, require (name) { assert.ok(name in imports, name); return imports[name] } })
+    return exports
+}
+
+async function main () {
+    const window = new JSDOM('').window
+    const preview = load('tabby-ssh/src/session/filePreview.ts', {
+        '../../node_modules/marked': await import(pathToFileURL(require.resolve('marked')).href),
+        dompurify: { default: require('dompurify')(window) },
+    })
+    const doc = window.document.createElement('article')
+    doc.innerHTML = preview.renderMarkdown('# Heading\n\n**safe** [text](https://example.org) ![remote](https://example.org/image)\n\n<img src="file:///test">\n\n<script>notExecutable()</script>')
+    assert.equal(doc.querySelector('h1').textContent, 'Heading')
+    assert.equal(doc.querySelector('strong').textContent, 'safe')
+    assert.equal(doc.querySelector('a,img,script,[src],[href]'), null)
+    assert.equal(preview.previewType('x.MD'), 'markdown')
+    assert.equal(preview.previewType('x.SVG'), null)
+    assert.equal(preview.previewType('x.constructor'), null)
+    assert.equal(preview.rasterMatches('image/png', Buffer.from('89504e470d0a1a0a', 'hex')), true)
+    assert.equal(preview.rasterMatches('image/png', Buffer.from('<svg/>')), false)
+    let closes = 0, opens = 0
+    let chunks = ['hi', '']
+    const open = async () => { opens++; return { read: async () => Buffer.from(chunks.shift()), close: async () => { closes++ } } }
+    const read = (size, cancel = () => false) => preview.readPreview(open, size, 3, cancel)
+    assert.equal((await read(2)).toString(), 'hi')
+    await assert.rejects(read(4), /limit/)
+    chunks = ['ab', 'cd']
+    await assert.rejects(read(0), /limit/)
+    assert.equal(await read(1, () => true), null)
+    assert.equal(opens, 3)
+    assert.equal(closes, 3)
+
+    const { commandInput } = load('tabby-ssh/src/session/shellCommands.ts')
+    assert.equal(commandInput({ text: 'pwd' }), 'pwd')
+    assert.equal(commandInput({ text: 'pwd', execute: true }), 'pwd\r')
+    for (const text of ['pwd\r', 'pwd\n', 'pwd\x03', '  ']) assert.equal(commandInput({ text }), null)
+
+    const { compositionKeyDecision: ime, deferLetterToKeypress: defer } = load('tabby-terminal/src/frontends/compositionKeys.ts')
+    assert.ok(defer({ key: 'd' }))
+    assert.ok(!defer({ key: 'd', ctrlKey: true }))
+    assert.equal(ime({ key: 'd', type: 'keypress' }), true)
+    assert.equal(ime({ key: 'd', type: 'keypress', isComposing: true }), false)
+    assert.equal(ime({ key: 'Process', type: 'keydown', keyCode: 229 }), true)
+    window.close()
+    console.log('Workspace: Markdown sanitization, bounded file reads, image/command/IME policies passed')
+}
+main().catch(error => { console.error(error); process.exitCode = 1 })

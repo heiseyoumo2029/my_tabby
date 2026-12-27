@@ -163,6 +163,10 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
     private frontendWriteLock = Promise.resolve()
     private pasteHotkeyActive = false
 
+    get terminalInputEnabled (): boolean { return true }
+
+    protected terminalOutputIdle (): Promise<void> { return this.frontendWriteLock }
+
     get input$ (): Observable<Buffer> {
         if (!this.frontend) {
             throw new Error('Frontend not ready')
@@ -214,7 +218,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
         this.setTitle(this.translate.instant('Terminal'))
 
         this.subscribeUntilDestroyed(this.hotkeys.unfilteredHotkey$, async hotkey => {
-            if (!this.hasFocus) {
+            if (!this.hasFocus || !this.terminalInputEnabled) {
                 return
             }
             if (hotkey === 'search') {
@@ -233,7 +237,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
         })
 
         this.subscribeUntilDestroyed(this.hotkeys.hotkey$, async hotkey => {
-            if (!this.hasFocus) {
+            if (!this.hasFocus || !this.terminalInputEnabled) {
                 return
             }
             switch (hotkey) {
@@ -354,7 +358,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
 
         this.focused$.subscribe(() => {
             this.configure()
-            this.frontend?.focus()
+            if (this.terminalInputEnabled) { this.frontend?.focus() }
         })
 
         this.subscribeUntilDestroyed(this.platform.themeChanged$, () => {
@@ -917,7 +921,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
     protected forEachFocusedTerminalPane (cb: (tab: BaseTerminalTabComponent<any>) => void): void {
         if (this.parent && this.parent instanceof SplitTabComponent && this.parent._allFocusMode) {
             for (const tab of this.parent.getAllTabs()) {
-                if (tab instanceof BaseTerminalTabComponent) {
+                if (tab instanceof BaseTerminalTabComponent && tab.terminalInputEnabled) {
                     cb(tab)
                 }
             }

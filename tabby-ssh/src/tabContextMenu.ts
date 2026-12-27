@@ -26,6 +26,9 @@ export class SFTPContextMenu extends TabContextMenuItemProvider {
             click: () => {
                 tab.openSFTP()
             },
+        }, {
+            label: this.translate.instant('Reset SSH terminal input modes'),
+            click: () => { tab.frontend?.resetTerminalModes() },
         }]
         if (this.hostApp.platform === Platform.Windows && this.ssh.getWinSCPPath()) {
             items.push({

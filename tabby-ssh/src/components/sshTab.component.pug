@@ -1,6 +1,9 @@
 terminal-toolbar([tab]='this')
     i.fas.fa-xs.fa-circle.text-success.me-2(*ngIf='session && session.open')
     i.fas.fa-xs.fa-circle.text-danger.me-2(*ngIf='!session || !session.open')
+    button.btn.btn-sm.btn-link.flex-shrink-0(type='button', (click)='openSFTP()', *ngIf='session?.open', title='SFTP')
+        i.far.fa-folder-open.me-1
+        span SFTP
     strong(
         style='user-select: text; cursor: text;'
         onclick='event.stopPropagation()'
@@ -50,9 +53,7 @@ terminal-toolbar([tab]='this')
         i.fas.fa-sync-alt
         span(translate) Reconnect all SSH tabs
 
-    button.btn.btn-sm.btn-link.me-2((click)='openSFTP()', *ngIf='session && session.open')
-        i.far.fa-folder-open
-        span SFTP
+
 
     button.btn.btn-sm.btn-link(
         *ngIf='session && session.open && hostApp.platform !== Platform.Web',
@@ -63,8 +64,10 @@ terminal-toolbar([tab]='this')
 
 
 sftp-panel.bg-dark(
-    @panelSlide,
-    [@.disabled]='!config.store.accessibility.animations',
+    tabindex="-1",
+    [layout]="layout",
+    (mousedown)="activateFiles($event)",
+    (layoutChange)="setLayout($event)",
     [(path)]='sftpPath',
     [(tmuxSocketPath)]='tmuxSocketPath',
     [(tmuxExecutablePath)]='tmuxExecutablePath',
@@ -72,13 +75,13 @@ sftp-panel.bg-dark(
     [resolveWorkingDirectory]='resolveCurrentWorkingDirectory',
     [(sortField)]='sftpSortField',
     [(sortDirection)]='sftpSortDirection',
-    *ngIf='sftpPanelVisible && sshSession',
+    *ngIf='layout !== "terminal" && session?.open && sshSession',
     (click)='$event.stopPropagation()',
     [session]='sshSession!',
     [shellSession]='session',
     [cwdDetectionAvailable]='session?.supportsWorkingDirectory() ?? false',
     (paneChosen)='focusPathTerminal()',
-    (closed)='sftpPanelVisible = false; focusPathTerminal()'
+    (closed)='setLayout("terminal")'
 )
 
 keyboard-interactive-auth-panel.bg-dark(

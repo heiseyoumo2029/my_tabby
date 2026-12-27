@@ -2723,3 +2723,39 @@ msgstr "保护全屏终端程序中的剪贴板"
 
 msgid "Require explicit copy instead of selection or remote clipboard writes"
 msgstr "仅显式复制更新剪贴板，禁用自动选区复制和远端剪贴板写入"
+
+msgid "Terminal only"
+msgstr "仅终端"
+
+msgid "Files only"
+msgstr "仅文件"
+
+msgid "Split view"
+msgstr "分屏"
+
+msgid "Back to files"
+msgstr "返回文件列表"
+
+msgid "Reset SSH terminal input modes"
+msgstr "重置 SSH 终端输入模式"
+
+msgid "SSH command"
+msgstr "SSH 命令"
+
+msgid "SSH command shortcuts"
+msgstr "SSH 命令快捷键"
+
+msgid "Send Enter"
+msgstr "发送回车"
+
+msgid "Bind each SSH command number in Settings → Hotkeys. Text goes to the foreground program; use at a shell prompt to run a shell command. Do not store passwords here."
+msgstr "在“设置 → 快捷键”中为各编号绑定按键。文本会进入前台程序；请在 shell 提示符下执行 shell 命令。不要在这里保存口令。"
+
+msgid "Track the largest attached client for this tmux window, including future size changes"
+msgstr "让此 tmux 窗口持续跟随已连接的最大客户端尺寸"
+
+msgid "File exceeds the preview limit; use Download instead"
+msgstr "文件超过预览大小限制，请下载后查看"
+
+msgid "Cannot decode image"
+msgstr "无法解码图片"

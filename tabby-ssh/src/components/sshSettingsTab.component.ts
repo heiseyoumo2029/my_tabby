@@ -1,4 +1,5 @@
 import { Component, HostBinding } from '@angular/core'
+import { commandSlots } from '../session/shellCommands'
 import { X11Socket } from '../session/x11'
 import { ConfigService, HostAppService, Platform } from 'tabby-core'
 
@@ -7,6 +8,7 @@ import { ConfigService, HostAppService, Platform } from 'tabby-core'
     templateUrl: './sshSettingsTab.component.pug',
 })
 export class SSHSettingsTabComponent {
+    commandSlots = commandSlots
     Platform = Platform
     defaultX11Display: string
 

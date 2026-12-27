@@ -59,3 +59,9 @@
 .btn-link svg {
     width: 12px;
 }
+
+.workspace-bar, .header { flex-wrap: wrap; }
+.workspace-bar { display: flex; border-bottom: 1px solid var(--bs-border-color, #555); }
+:host > .header { max-height: 35%; overflow: auto; }
+:host .breadcrumb { overflow-wrap: anywhere; }
+:host > .body { min-height: 0; }

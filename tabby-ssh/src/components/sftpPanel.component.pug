@@ -1,4 +1,8 @@
-.header
+.workspace-bar
+    button.btn.btn-sm.btn-link(type='button', (click)='closed.emit()', translate) Terminal only
+    button.btn.btn-sm.btn-link(type='button', [class.active]='layout === "split"', (click)='layoutChange.emit("split")', translate) Split view
+    button.btn.btn-sm.btn-link(type='button', [class.active]='layout === "files"', (click)='layoutChange.emit("files")', translate) Files only
+.header(*ngIf='!preview && sftp')
     input.form-control.flex-grow-1.w-0(
         *ngIf='editingPath !== null',
         type='text',
@@ -74,7 +78,7 @@
 
     button.btn.btn-link.text-decoration-none((click)='close()') !{require('../../../tabby-core/src/icons/times.svg')}
 
-.filter-bar.px-3.py-2.border-bottom(*ngIf='showFilter')
+.filter-bar.px-3.py-2.border-bottom(*ngIf='showFilter && !preview')
     .input-group
         input.form-control(
             type='text',
@@ -87,7 +91,14 @@
         button.btn.btn-secondary((click)='clearFilter()')
             i.fas.fa-times
 
-.body(dropZone, (transfer)='uploadOneFolder($event)')
+.body(*ngIf='preview as file')
+    .d-flex.align-items-center.mb-2
+        button.btn.btn-sm.btn-secondary.me-2(type='button', (click)='preview = null', translate) Back to files
+        strong.me-auto {{file.name}}
+        button.btn.btn-sm.btn-link(type='button', (click)='downloadItem(file)', translate) Download
+    sftp-preview([item]='file', [sftp]='sftp')
+
+.body(*ngIf='!preview', dropZone, (transfer)='uploadOneFolder($event)')
     a.alert.alert-info.d-flex.align-items-center(
         *ngIf='shouldShowCWDTip && !cwdDetectionAvailable',
         (click)='platform.openExternal("https://tabby.sh/go/cwd-detection")'
@@ -98,7 +109,10 @@
         button.close((click)='dismissCWDTip()')
             i.fas.fa-close
 
-    div(*ngIf='!sftp', translate) Connecting
+    .alert.alert-warning(*ngIf='connectionError')
+        span {{connectionError}}
+        button.btn.btn-link(type='button', (click)='connect()', translate) Retry
+    div(*ngIf='!sftp && !connectionError', translate) Connecting
     div(*ngIf='sftp')
         div(*ngIf='fileList === null', translate) Loading
         .list-group.list-group-light(*ngIf='fileList !== null')

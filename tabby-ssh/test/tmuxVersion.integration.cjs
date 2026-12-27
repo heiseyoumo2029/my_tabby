@@ -111,8 +111,20 @@ async function main () {
         tmux(['resize-window', '-t', window, '-x', '52', '-y', '18'])
         await query.fitTmuxWindow(sibling, socket, process.env.TMUX_BINARY)
         assert.equal(width(), 52, 'ordinary sibling tab must not resize another tab')
-        await query.fitTmuxWindow(shell, socket, process.env.TMUX_BINARY)
+        await query.fitTmuxWindow(shell, socket, process.env.TMUX_BINARY, true)
         assert.equal(width(), 80, 'fit the bound client window to its attached terminal')
+        async function waitForWidth (wanted) {
+            for (let i = 0; i < 40 && width() !== wanted; i++) await new Promise(resolve => setTimeout(resolve, 100))
+            assert.equal(width(), wanted)
+        }
+        await sibling.resizePTY({ columns: 108, rows: 35, pixHeight: 0, pixWidth: 0 })
+        await sibling.write(Buffer.from(`${shellQuote.quote([process.env.TMUX_BINARY, 'attach-session', '-t', 'tabby-test'])}\n`))
+        await waitForWidth(108)
+        await sibling.resizePTY({ columns: 92, rows: 30, pixHeight: 0, pixWidth: 0 })
+        await waitForWidth(92)
+        await sibling.write(Buffer.from('\x02d'))
+        await waitForWidth(80)
+        await waitForPath(sibling, second, 'detached sibling')
         const closing = new moduleExports.Shell()
         let releases = 0
         Object.assign(closing, { shell, referenced: true, ssh: { unref () { releases++ } },

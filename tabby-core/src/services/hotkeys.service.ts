@@ -94,6 +94,7 @@ export class HotkeysService {
                 filterEvent?: (event: KeyboardEvent|WheelEvent|MouseEvent) => boolean,
             ) => {
                 document.addEventListener(eventType, event => {
+                    if (event instanceof KeyboardEvent && (event.isComposing || event.keyCode === 229 || event.key === 'Process')) { return }
                     if (filterEvent && !filterEvent(event)) {
                         return
                     }

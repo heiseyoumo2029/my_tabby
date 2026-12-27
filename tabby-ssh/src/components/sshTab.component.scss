@@ -1,7 +1,12 @@
+:host.workspace-split > .content { margin-right: 50%; }
+// Keep the live PTY at a real size even in files-only mode.
+:host.workspace-files > .content { visibility: hidden; pointer-events: none; }
 sftp-panel {
     position: absolute;
-    height: 80%;
-    width: 100%;
-    bottom: 0;
-    z-index: 5;
+    inset: 0 0 0 50%;
+    z-index: 3;
+    border-left: 1px solid var(--bs-border-color, #555);
+    overflow: hidden;
 }
+:host.toolbar-pinned > sftp-panel { top: 40px; }
+:host.workspace-files > sftp-panel { left: 0; }

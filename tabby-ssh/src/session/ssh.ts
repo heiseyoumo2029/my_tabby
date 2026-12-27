@@ -390,16 +390,16 @@ export class SSHSession {
         return typeof parsed.path === 'string' && parsed.path.startsWith('/') && !parsed.path.includes('\0') ? parsed.path : null
     }
 
-    async fitTmuxWindow (shell: russh.Channel, socketPath = '', executable = ''): Promise<void> {
+    async fitTmuxWindow (shell: russh.Channel, socketPath = '', executable = '', refresh = false): Promise<void> {
         const key = await this.shellIdentities.get(shell)
         if (!key || this.destroying) { return }
         for (const value of [socketPath, executable]) {
             if (value && (!value.startsWith('/') || value.includes('\0'))) { return }
         }
-        await this.runDirectoryProbe('fit', key, executable, socketPath)
+        await this.runDirectoryProbe(refresh ? 'refresh' : 'fit', key, executable, socketPath)
     }
 
-    private async runDirectoryProbe (op: 'list'|'path'|'fit', key = '', executable = '', socketPath = ''): Promise<{ path?: string, sessions?: string[] }> {
+    private async runDirectoryProbe (op: 'list'|'path'|'fit'|'refresh', key = '', executable = '', socketPath = ''): Promise<{ path?: string, sessions?: string[] }> {
         if (!(this.ssh instanceof russh.AuthenticatedSSHClient)) { throw new Error('SSH is not connected') }
         const ssh = this.ssh
         let channel: russh.Channel|undefined

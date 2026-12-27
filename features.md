@@ -13,6 +13,12 @@
 - SSH 标签支持单标签重连及打开 SFTP；SSH shell 使用 OSC 1337 上报工作目录。
 - SFTP 支持浏览目录、上传和下载；分屏标签可通过 `SplitTabComponent.getAllTabs()` 枚举。
 
+### SSH 工作区与输入（in progress：代码已接入，待桌面验收）
+
+- SSH 标签的终端、文件、分屏三种布局共用同一个 PTY；SFTP 使用 Marked、DOMPurify 与 Chromium 渲染受限大小的 Markdown 和光栅图片。目录和读取代次防止过期响应覆盖当前视图。
+- 原生 HotkeyProvider 提供八个 SSH 命令槽，只向当前终端输入，可选 Enter。xterm.js 负责 IME 提交；恢复新 shell 的输入模式，广播排除鼠标包。
+- 活动客户端按本窗口设置 tmux 原生 largest 策略并在返回时请求重绘。远端 3.0a/3.4 矩阵覆盖第二个客户端 attach/resize/detach；不同输入法、桌面分屏与实际 TUI 状态栏需真机验收。
+
 ## Planned Features
 
 ### 连接信息复制
@@ -77,3 +83,5 @@
 - 2026-11-19：增加 Linux 同连接终端及 tmux 活动窗格自动探测与手动模式；通过真实 SSH 版本矩阵验证。
 - 2026-11-19：修复默认 tmux 参数丢失及 SSH 复用时终端不明确；CI 覆盖同连接双标签和独立覆盖 socket 或程序路径。
 - 2026-12-23：SSH/SFTP 操作绑定最近一次选择，关闭单个复用通道，运行中状态提示脱离终端数据流。增加 × 关闭确认、全屏剪贴板保护和按当前 SSH 客户端自动放大 tmux 窗口的开关。
+
+- 2026-12-27：接入 SSH 文件工作区、可选执行的命令绑定、tmux 多客户端尺寸策略与终端输入修复。

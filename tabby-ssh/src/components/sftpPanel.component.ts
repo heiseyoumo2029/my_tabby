@@ -3,6 +3,7 @@ import { posix as path } from 'path'
 import { Component, Input, Output, EventEmitter, Inject, Optional } from '@angular/core'
 import { FileUpload, FileDownload, DirectoryUpload, DirectoryDownload, MenuItemOptions, NotificationsService, PlatformService, TranslateService } from 'tabby-core'
 import { SFTPSession, SFTPFile } from '../session/sftp'
+import { previewType } from '../session/filePreview'
 import { SSHSession } from '../session/ssh'
 import { SSHShellSession } from '../session/shell'
 import { SFTPSortDirection, SFTPSortField, sortSFTPFiles } from '../session/sftpSort'
@@ -32,11 +33,15 @@ class FolderFileDownload extends FileDownload {
     styleUrls: ['./sftpPanel.component.scss'],
 })
 export class SFTPPanelComponent {
+    @Input() layout: 'terminal'|'split'|'files' = 'split'
+    @Output() layoutChange = new EventEmitter<'terminal'|'split'|'files'>()
+    preview: SFTPFile|null = null
     @Input() session: SSHSession
     @Input() shellSession: SSHShellSession|null = null
     @Input() resolveWorkingDirectory?: () => Promise<string|null>
     @Output() paneChosen = new EventEmitter<void>()
     @Output() closed = new EventEmitter<void>()
+    connectionError = ''
     sftp: SFTPSession
     fileList: SFTPFile[]|null = null
     filteredFileList: SFTPFile[] = []
@@ -69,14 +74,19 @@ export class SFTPPanelComponent {
         this.contextMenuProviders.sort((a, b) => a.weight - b.weight)
     }
 
-    async ngOnInit (): Promise<void> {
-        this.sftp = await this.session.openSFTP()
+    ngOnInit (): void { void this.connect() }
+
+    async connect (): Promise<void> {
+        const version = ++this.navigationVersion
+        this.connectionError = ''
         try {
-            await this.navigate(this.path)
+            const [sftp, cwd] = await Promise.all([this.session.openSFTP(),
+                this.resolveWorkingDirectory?.().catch(() => null)])
+            if (version !== this.navigationVersion) { return }
+            this.sftp = sftp
+            await this.navigate(cwd ?? this.path)
         } catch (error) {
-            console.warn('Could not navigate to', this.path, ':', error)
-            this.notifications.error(error.message)
-            await this.navigate('/')
+            if (version === this.navigationVersion) { this.connectionError = error.message }
         }
     }
 
@@ -87,6 +97,7 @@ export class SFTPPanelComponent {
 
     async navigate (newPath: string, fallbackOnError = true): Promise<void> {
         const version = ++this.navigationVersion
+        this.preview = null
         const previousPath = this.lastListedPath
         this.path = newPath
         this.pathChange.next(this.path)
@@ -284,18 +295,19 @@ export class SFTPPanelComponent {
     }
 
     async open (item: SFTPFile): Promise<void> {
-        if (item.isDirectory) {
-            await this.navigate(item.fullPath)
-        } else if (item.isSymlink) {
-            const target = path.resolve(this.path, await this.sftp.readlink(item.fullPath))
-            const stat = await this.sftp.stat(target)
-            if (stat.isDirectory) {
+        const version = ++this.navigationVersion
+        try {
+            const file = item.isSymlink ? await this.sftp.stat(item.fullPath) : item
+            if (version !== this.navigationVersion) { return }
+            if (file.isDirectory) {
                 await this.navigate(item.fullPath)
+            } else if (previewType(item.name)) {
+                this.preview = { ...item, size: file.size }
             } else {
-                await this.download(item.fullPath, stat.mode, stat.size)
+                await this.download(item.fullPath, file.mode, file.size)
             }
-        } else {
-            await this.download(item.fullPath, item.mode, item.size)
+        } catch (error) {
+            if (version === this.navigationVersion) { this.notifications.error(error.message) }
         }
     }
 

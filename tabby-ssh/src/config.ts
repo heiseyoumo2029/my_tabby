@@ -1,3 +1,4 @@
+import { commandSlots, commandId } from './session/shellCommands'
 import { ConfigProvider } from 'tabby-core'
 
 /** @hidden */
@@ -6,6 +7,7 @@ export class SSHConfigProvider extends ConfigProvider {
         ssh: {
             warnOnClose: false,
             autoFitTmuxWindow: true,
+            commands: Object.fromEntries(commandSlots.map(n => [n, { text: '', execute: false }])),
             winSCPPath: null,
             agentType: 'auto',
             agentPath: null,
@@ -17,6 +19,8 @@ export class SSHConfigProvider extends ConfigProvider {
             'restart-ssh-session': [],
             'launch-winscp': [],
             'open-sftp': [],
+            'ssh-reset-input-modes': [],
+            ...Object.fromEntries(commandSlots.map(n => [commandId(n), []])),
         },
     }
 

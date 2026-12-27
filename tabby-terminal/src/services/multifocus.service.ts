@@ -45,8 +45,11 @@ export class MultifocusService {
 
         this.currentTab = currentTab
         this.inputSubscription = currentTab.frontend?.input$.subscribe(data => {
+            // A mouse packet describes a position on the source terminal, not
+            // typed input. Never replay it at unrelated shell prompts.
+            if (isTerminalMouseReport(data)) { return }
             for (const tab of tabs) {
-                if (tab !== currentTab) {
+                if (tab !== currentTab && tab.terminalInputEnabled) {
                     tab.sendInput(data)
                 }
             }
@@ -109,4 +112,10 @@ export class MultifocusService {
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
         this.start(pane, tabs as any)
     }
+}
+
+export function isTerminalMouseReport (data: Buffer): boolean {
+    if (data[0] !== 27 || data[1] !== 91) { return false }
+    if (data[2] === 77) { return data.length === 6 } // classic X10 packet
+    return data[2] === 60 && /^\x1b\[<\d+;\d+;\d+[Mm]$/.test(data.toString('latin1'))
 }

@@ -3,7 +3,7 @@ h3 SSH
 .form-line
     .header
         .title(translate) Fit undersized tmux windows automatically
-        .description(translate) Resize the active window to the largest attached client
+        .description(translate) Track the largest attached client for this tmux window, including future size changes
     toggle([(ngModel)]='config.store.ssh.autoFitTmuxWindow', (ngModelChange)='config.save()')
 
 .form-line
@@ -68,3 +68,12 @@ h3 SSH
     )
 
 .alert.alert-info(translate) SSH connection management is now done through the "Profiles & connections" tab
+
+h3.mt-4(translate) SSH command shortcuts
+p(translate) Bind each SSH command number in Settings → Hotkeys. Text goes to the foreground program; use at a shell prompt to run a shell command. Do not store passwords here.
+.form-line(*ngFor='let slot of commandSlots')
+    label.header([attr.for]='"ssh-command-" + slot') {{'SSH command' | translate}} {{slot}}
+    input.form-control(type='text', [id]='"ssh-command-" + slot', [(ngModel)]='config.store.ssh.commands[slot].text', (ngModelChange)='config.save()')
+    label.ms-2.text-nowrap
+        input.me-1(type='checkbox', [(ngModel)]='config.store.ssh.commands[slot].execute', (ngModelChange)='config.save()')
+        span(translate) Send Enter

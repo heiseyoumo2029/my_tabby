@@ -34,7 +34,7 @@ jobs:
           ./configure --prefix="$RUNNER_TEMP/tmux-install"
           make -j2
           make install
-          npm install --prefix "$RUNNER_TEMP/tmux-test" --no-save --no-package-lock typescript@5.2.2 shell-quote@1.7.4 russh@0.1.37 rxjs@7
+          npm install --prefix "$RUNNER_TEMP/tmux-test" --no-save --no-package-lock typescript@5.2.2 shell-quote@1.7.4 russh@0.1.37 rxjs@7 jsdom@26.1.0 marked@18.0.6 dompurify@3.5.2
           echo "$RUNNER_TEMP/tmux-install/bin" >> "$GITHUB_PATH"
           echo "NODE_PATH=$RUNNER_TEMP/tmux-test/node_modules" >> "$GITHUB_ENV"
           echo "TMUX_BINARY=$RUNNER_TEMP/tmux-install/bin/tmux" >> "$GITHUB_ENV"
@@ -66,6 +66,7 @@ jobs:
           trap 'status=$?; if [ "$status" -ne 0 ]; then cat "$RUNNER_TEMP/test-ssh/log"; fi; sudo kill "$sshd_pid" 2>/dev/null || true' EXIT
           sleep 2
           if ! kill -0 "$sshd_pid" 2>/dev/null; then cat "$RUNNER_TEMP/test-ssh/log"; exit 1; fi
+          node tabby-ssh/test/workspace.test.cjs
           node tabby-ssh/test/tmuxVersion.integration.cjs
           node tabby-ssh/test/workingDirectoryMode.test.cjs
         env:

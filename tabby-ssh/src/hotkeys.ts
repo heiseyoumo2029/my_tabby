@@ -1,10 +1,14 @@
 import { Injectable } from '@angular/core'
 import { HotkeyDescription, HotkeyProvider, TranslateService } from 'tabby-core'
 
+import { commandSlots, commandId } from './session/shellCommands'
+
 /** @hidden */
 @Injectable()
 export class SSHHotkeyProvider extends HotkeyProvider {
     hotkeys: HotkeyDescription[] = [
+        ...commandSlots.map(slot => ({ id: commandId(slot), name: this.translate.instant('SSH command') + ' ' + slot })),
+        { id: 'ssh-reset-input-modes', name: this.translate.instant('Reset SSH terminal input modes') },
         {
             id: 'restart-ssh-session',
             name: this.translate.instant('Restart current SSH session'),

@@ -1,4 +1,5 @@
 import deepEqual from 'deep-equal'
+import { compositionKeyDecision, deferLetterToKeypress } from './compositionKeys'
 import { BehaviorSubject, filter, firstValueFrom, fromEvent, takeUntil } from 'rxjs'
 import { Injector } from '@angular/core'
 import { ConfigService, getCSSFontFamily, getWindows10Build, HostAppService, HotkeysService, Platform, PlatformService, TerminalColorScheme, ThemesService } from 'tabby-core'
@@ -187,6 +188,9 @@ export class XTermFrontend extends Frontend {
         }
 
         this.xterm.attachCustomKeyEventHandler((event: KeyboardEvent) => {
+            const imeDecision = compositionKeyDecision(event)
+            if (imeDecision !== null) { return imeDecision }
+            if (event.type === 'keyup') { return keyboardEventHandler('keyup', event) }
             if (this.hostApp.platform !== Platform.Web) {
                 if (
                     event.getModifierState('Meta') && event.key.toLowerCase() === 'v' ||
@@ -200,7 +204,8 @@ export class XTermFrontend extends Frontend {
                 return false
             }
 
-            return keyboardEventHandler('keydown', event)
+            if (!keyboardEventHandler('keydown', event)) { return false }
+            return !deferLetterToKeypress(event)
         })
 
         this.xtermCore._scrollToBottom = this.xtermCore.scrollToBottom.bind(this.xtermCore)
@@ -272,14 +277,6 @@ export class XTermFrontend extends Frontend {
                 setTimeout(() => requestAnimationFrame(runResize), wait)
             } else {
                 requestAnimationFrame(runResize)
-            }
-        }
-
-        const oldKeyUp = this.xtermCore._keyUp.bind(this.xtermCore)
-        this.xtermCore._keyUp = (e: KeyboardEvent) => {
-            this.xtermCore.updateCursorStyle(e)
-            if (keyboardEventHandler('keyup', e)) {
-                oldKeyUp(e)
             }
         }
 
@@ -478,12 +475,8 @@ export class XTermFrontend extends Frontend {
     }
 
     resetTerminalModes (): void {
-        // Disable mouse tracking modes (normal, button-event, any-event)
-        // and SGR extended mouse mode to prevent stale mouse tracking
-        // from leaking escape sequences as text after session reconnection
-        this.xterm.write('\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l')
-        // Disable bracketed paste mode
-        this.xterm.write('\x1b[?2004l')
+        // DEC private mode resets are local parser input, not shell input.
+        this.xterm.write('\x1b[?9;1000;1002;1003;1004;1006;1016;2004l')
     }
 
     visualBell (): void {

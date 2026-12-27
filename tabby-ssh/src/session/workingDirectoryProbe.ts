@@ -74,17 +74,18 @@ if p['name'].startswith('tmux'):
         if len(matches) != 1:
             result(error='Current tmux client was not found on the configured socket')
         _, tty, target = matches[0]
-        if op == 'fit':
-            # Resolve the window on THIS client, not tmux's most recently used
-            # client. -A is window-wide, so do not change policy on a window
-            # that already fills this terminal.
-            info = subprocess.check_output(command + ['display-message', '-p', '-c', tty, '-t', target + ':',
-                '#{window_id} #{window_width} #{window_height} #{client_width} #{client_height} #{status}'],
-                stderr=subprocess.PIPE, timeout=3).decode().split()
-            window, width, height, cols, rows, status = info
-            status_rows = 0 if status == 'off' else (int(status) if status.isdigit() else 1)
-            if window.startswith('@') and window[1:].isdigit() and (int(width) < int(cols) or int(height) < int(rows) - status_rows):
-                subprocess.check_output(command + ['resize-window', '-A', '-t', window], stderr=subprocess.PIPE, timeout=3)
+        if op in ('fit', 'refresh'):
+            # A one-shot resize-window -A leaves tmux in manual mode. Let the
+            # server handle future attach/detach/resize events for this window.
+            window, policy = subprocess.check_output(command + ['display-message', '-p', '-c', tty, '-t', target + ':',
+                '#{window_id} #{window-size}'], stderr=subprocess.PIPE, timeout=3).decode().split()
+            if not window.startswith('@') or not window[1:].isdigit():
+                result(error='Invalid tmux window')
+            if policy != 'largest':
+                subprocess.check_output(command + ['set-window-option', '-t', window, 'window-size', 'largest'], stderr=subprocess.PIPE, timeout=3)
+            if op == 'refresh':
+                # Ask only the returning client to repaint panes and status.
+                subprocess.check_output(command + ['refresh-client', '-t', tty], stderr=subprocess.PIPE, timeout=3)
             result()
         output = subprocess.check_output(command + ['display-message', '-p', '-c', tty, '-t', target + ':', '#{pane_id}\t#{pane_current_path}'], stderr=subprocess.PIPE, timeout=3).decode().rstrip('\n')
         pane, cwd = output.split('\t', 1)
@@ -95,7 +96,7 @@ if p['name'].startswith('tmux'):
         result(error='tmux: ' + e.stderr.decode(errors='replace').strip()[:256])
     except (OSError, subprocess.SubprocessError, ValueError) as e:
         result(error='Could not inspect current tmux client: ' + str(e))
-elif op == 'fit':
+elif op in ('fit', 'refresh'):
     result()
 elif p['name'].lstrip('-') in ('bash', 'zsh', 'sh', 'dash', 'ksh', 'ksh93', 'mksh', 'fish', 'ash', 'csh', 'tcsh'):
     try:

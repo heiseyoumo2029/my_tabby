@@ -2,8 +2,8 @@ import * as russh from 'russh'
 import { marker as _ } from '@biesbjerg/ngx-translate-extract-marker'
 import colors from 'ansi-colors'
 import stripAnsi from 'strip-ansi'
-import { debounceTime, merge } from 'rxjs'
-import { Component, Injector, HostListener } from '@angular/core'
+import { debounceTime, distinctUntilChanged, filter, interval, map, merge, tap } from 'rxjs'
+import { Component, Injector, HostBinding } from '@angular/core'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { Platform, ProfilesService, SplitTabComponent } from 'tabby-core'
 import { BaseTerminalTabComponent, ConnectableTerminalTabComponent } from 'tabby-terminal'
@@ -14,6 +14,10 @@ import { SSHProfile } from '../api'
 import { SSHShellSession } from '../session/shell'
 import { SSHMultiplexerService } from '../services/sshMultiplexer.service'
 import { SFTPSortDirection, SFTPSortField } from '../session/sftpSort'
+
+import { commandSlots, commandId, commandInput } from '../session/shellCommands'
+
+type WorkspaceLayout = 'terminal'|'split'|'files'
 
 /** @hidden */
 @Component({
@@ -29,7 +33,12 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     Platform = Platform
     sshSession: SSHSession|null = null
     session: SSHShellSession|null = null
-    sftpPanelVisible = false
+    layout: WorkspaceLayout = 'terminal'
+    @HostBinding('class.workspace-split') get splitLayout (): boolean { return this.layout === 'split' }
+    @HostBinding('class.workspace-files') get fileLayout (): boolean { return this.layout === 'files' }
+    private refreshClient = false
+    private fitAgain = false
+    private heldCommand: string|null = null
     sftpPath = '/'
     tmuxSocketPath = ''
     tmuxExecutablePath = ''
@@ -58,6 +67,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         super(injector)
         this.sessionChanged$.subscribe(() => {
             this.activeKIPrompt = null
+            this.layout = 'terminal'
         })
     }
 
@@ -66,11 +76,28 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             if (!this.hasFocus) {
                 return
             }
+            const slot = commandSlots.find(n => commandId(n) === hotkey)
+            if (slot !== undefined) {
+                if (this.heldCommand === hotkey || !this.session?.open || this.fileLayout ||
+                    this.activeKIPrompt || !document.hasFocus() ||
+                    document.activeElement !== this.element.nativeElement.querySelector('.content .xterm-helper-textarea')) { return }
+                const data = commandInput(this.config.store.ssh.commands?.[slot])
+                if (data) {
+                    this.heldCommand = hotkey
+                    this.sendInput(data)
+                }
+                return
+            }
             switch (hotkey) {
+                case 'ssh-reset-input-modes':
+                    if (this.terminalInputEnabled) { this.frontend?.resetTerminalModes() }
+                    break
                 case 'home':
+                    if (!this.terminalInputEnabled) { break }
                     this.sendInput('\x1bOH' )
                     break
                 case 'end':
+                    if (!this.terminalInputEnabled) { break }
                     this.sendInput('\x1bOF' )
                     break
                 case 'restart-ssh-session':
@@ -90,8 +117,15 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             }
         })
 
+        this.subscribeUntilDestroyed(this.hotkeys.hotkeyOff$, id => {
+            if (this.heldCommand === id) { this.heldCommand = null }
+        })
         super.ngOnInit()
-        this.subscribeUntilDestroyed(merge(this.alternateScreenActive$, this.focused$, this.resize$).pipe(debounceTime(350)), () => {
+        const returning = merge(this.focused$.pipe(map(() => true)), this.blurred$.pipe(map(() => false))).pipe(
+            distinctUntilChanged(), filter(focused => focused), tap(() => { this.refreshClient = true }),
+        )
+        const recheck = interval(30000).pipe(filter(() => this.alternateScreenActive))
+        this.subscribeUntilDestroyed(merge(this.alternateScreenActive$, returning, this.resize$, recheck).pipe(debounceTime(350)), () => {
             void this.fitTmuxWindow()
         })
         this.destroyed$.subscribe(() => {
@@ -102,15 +136,19 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
 
     private async fitTmuxWindow (): Promise<void> {
         const shell = this.session?.shell
-        if (this.fitting || !shell || !this.session?.open || !this.hasFocus || !this.alternateScreenActive ||
+        if (!shell || !this.session?.open || !this.hasFocus || this.fileLayout || !document.hasFocus() ||
             !this.config.store.ssh.autoFitTmuxWindow || !this.sshSession) { return }
+        if (this.fitting) { this.fitAgain = true; return }
+        const refresh = this.refreshClient
+        this.refreshClient = false
         this.fitting = true
         try {
-            await this.sshSession.fitTmuxWindow(shell, this.tmuxSocketPath, this.tmuxExecutablePath)
+            await this.sshSession.fitTmuxWindow(shell, this.tmuxSocketPath, this.tmuxExecutablePath, refresh)
         } catch (error) {
             this.logger.debug('Skipped tmux window fit', error.message)
         } finally {
             this.fitting = false
+            if (this.fitAgain) { this.fitAgain = false; void this.fitTmuxWindow() }
         }
     }
 
@@ -226,6 +264,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         this.sshSession = await this.setupOneSession(this.injector, this.profile, multiplex)
         const session = new SSHShellSession(this.injector, this.sshSession, this.profile)
 
+        await this.terminalOutputIdle()
         if (this.disposed) {
             // Balance a temporary reference without affecting other tabs.
             this.sshSession.ref()
@@ -233,6 +272,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             await session.destroy()
             return
         }
+        this.frontend?.resetTerminalModes()
         this.setSession(session)
         this.attachSessionHandler(session.serviceMessage$, msg => {
             // Once a shell is attached, local diagnostics must not change its
@@ -320,7 +360,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         if (this.parent instanceof SplitTabComponent && this.parent.getFocusedTab() !== this) {
             this.parent.focus(this)
         }
-        this.frontend?.focusNow()
+        if (!this.fileLayout) { this.frontend?.focusNow() }
     }
 
     finishPathEdit (event: KeyboardEvent): void {
@@ -424,20 +464,35 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         )).response === 0
     }
 
-    async openSFTP (): Promise<void> {
-        try {
-            this.sftpPath = await this.resolveCurrentWorkingDirectory() ?? this.sftpPath
-        } catch (error) {
-            this.logger.warn('Could not detect working directory', error)
-        }
-        setTimeout(() => {
-            this.sftpPanelVisible = true
-        }, 100)
+    get terminalInputEnabled (): boolean {
+        return !this.fileLayout && (!this.splitLayout || !document.activeElement?.closest('sftp-panel'))
     }
 
-    @HostListener('click')
-    onClick (): void {
-        this.sftpPanelVisible = false
+    activateFiles (event: MouseEvent): void {
+        if (this.parent instanceof SplitTabComponent && this.parent.getFocusedTab() !== this) {
+            (event.currentTarget as HTMLElement).focus()
+            this.parent.focus(this)
+        }
+    }
+
+    openSFTP (): void { this.setLayout('split') }
+
+    setLayout (layout: WorkspaceLayout): void {
+        if (layout !== 'terminal' && !this.session?.open) { return }
+        this.layout = layout
+        if (layout === 'terminal') {
+            // In files-only mode the textarea is still hidden until the view updates.
+            requestAnimationFrame(() => {
+                if (this.hasFocus && this.layout === 'terminal' && !this.disposed) { this.focusPathTerminal() }
+            })
+        } else {
+            // Wait for Angular to mount the file pane; never steal focus after a tab switch.
+            requestAnimationFrame(() => {
+                if (this.hasFocus && this.layout === layout && !this.disposed) {
+                    this.element.nativeElement.querySelector('sftp-panel')?.focus()
+                }
+            })
+        }
     }
 
     protected isSessionExplicitlyTerminated (): boolean {
