@@ -1,10 +1,15 @@
-import { Marked } from 'marked'
+import type { Marked } from 'marked'
+import { Marked as MarkedESM } from '../../node_modules/marked/lib/marked.esm.js'
 import DOMPurify from 'dompurify'
+
+// The Angular webpack paths plugin can turn a package request into a directory
+// request before alias resolution. Target the pinned ESM file, not its UMD browser entry.
+const PreviewParser: typeof Marked = MarkedESM
 
 // Do not construct an optional preview parser while registering the SSH plugin.
 let markdown: Marked|undefined
 function getMarkdown (): Marked {
-    return markdown ??= new Marked({
+    return markdown ??= new PreviewParser({
         renderer: {
             html: () => '',
             link ({ tokens }) { return this.parser.parseInline(tokens) },
