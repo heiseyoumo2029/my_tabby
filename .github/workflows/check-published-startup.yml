@@ -29,11 +29,4 @@ jobs:
           gh release download $env:RELEASE_TAG --pattern '*-portable-x64.zip' --dir "$env:RUNNER_TEMP/zip"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $zip = (Get-ChildItem "$env:RUNNER_TEMP/zip/*.zip").FullName
-          7z x "$zip" "-o$env:RUNNER_TEMP/package" -y -bso0
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm install --prefix "$env:RUNNER_TEMP/probe" --no-save --no-package-lock puppeteer-core@24.10.2
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $env:NODE_PATH = "$env:RUNNER_TEMP/probe/node_modules"
-          $exe = (Get-ChildItem "$env:RUNNER_TEMP/package" -Recurse -File -Filter Tabby.exe | Select-Object -First 1).FullName
-          if (!$exe) { throw 'Tabby.exe missing' }
-          node scripts/check-windows-startup.cjs "$exe"
+          ./scripts/check-windows-package.ps1 -ZipPath $zip

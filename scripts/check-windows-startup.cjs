@@ -44,6 +44,25 @@ async function main () {
         console.log('Packaged renderer:', state)
         assert.equal(state.safeMode, '')
         assert.ok(state.ready && ['core', 'terminal', 'ssh'].every(p => state.plugins.includes(p)), 'Missing shell UI or built-in plugins')
+        if (process.argv.includes('--check-markdown')) {
+            // Exercise the compiled component from the installed SSH plugin without a live host.
+            const result = await page.evaluate(async () => {
+                const ssh = window.pluginModules.find(p => p.pluginName === 'ssh')
+                const Preview = ssh.ɵmod.declarations.find(c => c.ɵcmp?.selectors?.[0]?.[0] === 'sftp-preview')
+                const preview = new Preview()
+                const md = '# Ready\n\n**bold** ![image](https://invalid.test/image)'
+                const chunks = [new TextEncoder().encode(md), new Uint8Array()]
+                preview.item = { name: 'test.md', fullPath: '/test.md', size: md.length }
+                preview.sftp = { open: async () => ({ read: async () => chunks.shift(), close: async () => {} }) }
+                await preview.ngOnChanges()
+                return { error: preview.error, html: preview.html }
+            })
+            assert.equal(result.error, '')
+            assert.match(result.html, /<h1>Ready<\/h1>/)
+            assert.match(result.html, /<strong>bold<\/strong>/)
+            assert.doesNotMatch(result.html, /<img|invalid\.test/i)
+            console.log('Packaged SSH Markdown preview passed')
+        }
     } catch (error) {
         console.error('Electron startup diagnostics:', log.slice(-20000))
         throw error

@@ -17,7 +17,7 @@ function load (file, imports = {}) {
 async function main () {
     const window = new JSDOM('').window
     const preview = load('tabby-ssh/src/session/filePreview.ts', {
-        '../../node_modules/marked': await import(pathToFileURL(require.resolve('marked')).href),
+        marked: await import(pathToFileURL(require.resolve('marked')).href),
         dompurify: { default: require('dompurify')(window) },
     })
     const doc = window.document.createElement('article')

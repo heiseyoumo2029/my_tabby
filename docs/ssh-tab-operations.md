@@ -37,3 +37,15 @@
 - **换机**：在原机点“导出 JSON”，在新机导入文件，检查列表并点“保存”。导入替换整个备忘录，取消则保留原有内容；如需保留旧条目请先导出。导出仅包含备忘录和绑定，文件未加密，请勿记录口令。系统保留的组合键可能需要在新机器上重新录制。
 
 这是 Tabby 客户端功能，适用于本地终端和 SSH，不修改 tmux 配置，也不覆盖设置中的八个 SSH 命令槽。
+
+### Windows 停在 Tabby 启动画面（.26 起）
+
+同一台型的 Windows x64 runner、全新配置、直接运行已发布便携版：
+[.25 能进入主界面](https://github.com/heiseyoumo2029/my_tabby/actions/runs/52125178541)，
+[.26 在加载 SSH 插件时失败](https://github.com/heiseyoumo2029/my_tabby/actions/runs/52125191297)。
+第一条异常是 `marked_umd_namespaceObject.Marked is not a constructor`；后面的
+`No provider for HostAppService` 是 Electron 插件也未能加载的结果，不是 SSH 服务器或用户配置故障。
+
+修复后从 Marked 包的 ESM 入口打包，第一次预览 Markdown 时才创建解析器。
+升级不需要删除配置、备忘录或 SSH 连接。发布流程在 Windows x64 runner 解压最终 ZIP，
+检查正常主界面、内置插件以及实际打包的 Markdown 预览组件；不会连接用户的主机。

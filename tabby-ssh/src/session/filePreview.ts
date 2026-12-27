@@ -1,17 +1,21 @@
-import { Marked } from '../../node_modules/marked'
+import { Marked } from 'marked'
 import DOMPurify from 'dompurify'
 
-const markdown = new Marked({
-    renderer: {
-        html: () => '',
-        link ({ tokens }) { return this.parser.parseInline(tokens) },
-        image: () => '',
-    },
-})
+// Do not construct an optional preview parser while registering the SSH plugin.
+let markdown: Marked|undefined
+function getMarkdown (): Marked {
+    return markdown ??= new Marked({
+        renderer: {
+            html: () => '',
+            link ({ tokens }) { return this.parser.parseInline(tokens) },
+            image: () => '',
+        },
+    })
+}
 
 export function renderMarkdown (source: string): string {
     // Read-only formatting: no navigable URLs, attributes, forms or embedded resources.
-    return DOMPurify.sanitize(markdown.parse(source, { async: false }), {
+    return DOMPurify.sanitize(getMarkdown().parse(source, { async: false }), {
         ALLOWED_TAGS: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr', 'em', 'strong', 'del',
             'blockquote', 'pre', 'code', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
         ALLOWED_ATTR: [], ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false,

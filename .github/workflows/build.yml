@@ -252,6 +252,14 @@ jobs:
             $zip.Dispose()
           }
 
+      - name: Verify the packaged application reaches the main window
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $zip = (Get-Item dist/*-portable-x64.zip).FullName
+          ./scripts/check-windows-package.ps1 -ZipPath $zip -CheckMarkdown
+
       - name: Upload Windows packages
         uses: actions/upload-artifact@v4
         with:
