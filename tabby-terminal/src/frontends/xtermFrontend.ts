@@ -1,5 +1,5 @@
 import deepEqual from 'deep-equal'
-import { compositionKeyDecision, deferLetterToKeypress } from './compositionKeys'
+import { compositionKeyDecision, deferLetterToKeypress, trackComposition } from './compositionKeys'
 import { BehaviorSubject, filter, firstValueFrom, fromEvent, takeUntil } from 'rxjs'
 import { Injector } from '@angular/core'
 import { ConfigService, getCSSFontFamily, getWindows10Build, HostAppService, HotkeysService, Platform, PlatformService, TerminalColorScheme, ThemesService } from 'tabby-core'
@@ -69,6 +69,7 @@ export class XTermFrontend extends Frontend {
     xterm: Terminal
     protected xtermCore: any
     protected enableWebGL = false
+    private stopCompositionTracking?: () => void
     private element?: HTMLElement
     private configuredFontSize = 0
     private configuredLinePadding = 0
@@ -188,7 +189,7 @@ export class XTermFrontend extends Frontend {
         }
 
         this.xterm.attachCustomKeyEventHandler((event: KeyboardEvent) => {
-            const imeDecision = compositionKeyDecision(event)
+            const imeDecision = compositionKeyDecision(event, !!this.xterm.textarea?.dataset.tabbyComposing)
             if (imeDecision !== null) { return imeDecision }
             if (event.type === 'keyup') { return keyboardEventHandler('keyup', event) }
             if (this.hostApp.platform !== Platform.Web) {
@@ -299,6 +300,8 @@ export class XTermFrontend extends Frontend {
         this.element = host
 
         this.xterm.open(host)
+        this.stopCompositionTracking?.()
+        if (this.xterm.textarea) { this.stopCompositionTracking = trackComposition(host, this.xterm.textarea) }
         this.opened = true
 
         // Work around font loading bugs
@@ -408,6 +411,7 @@ export class XTermFrontend extends Frontend {
     }
 
     destroy (): void {
+        this.stopCompositionTracking?.()
         super.destroy()
         this.webGLAddon?.dispose()
         this.canvasAddon?.dispose()
