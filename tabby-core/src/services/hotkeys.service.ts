@@ -370,6 +370,13 @@ export class HotkeysService {
         this.pressedHotkey = null
     }
 
+    /** Terminal-local shortcuts must not swallow any part of an existing Tabby binding. */
+    isStrokeReserved (stroke: string, normalize: (value: string) => string): boolean {
+        const configured: Record<string, string[][]> = this.getHotkeysConfig()
+        return Object.values(configured).some(sequences => sequences.some(seq =>
+            seq.some(s => normalize(s).toLowerCase() === stroke.toLowerCase())))
+    }
+
     private getHotkeysConfig () {
         return this.getHotkeysConfigRecursive(this.config.store.hotkeys)
     }

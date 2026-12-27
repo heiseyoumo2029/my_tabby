@@ -1,0 +1,33 @@
+.modal-header
+    h5.modal-title(translate) Command memo
+    button.btn-close(type='button', (click)='modal.dismiss()', aria-label='Close')
+.modal-body
+    p.text-muted(translate) Commands go to the foreground program. Leave Send Enter off to review before executing. Memo exports are plain text; do not store passwords.
+    .d-flex.gap-2.mb-2
+        button.btn.btn-secondary(type='button', (click)='picker.click()', [disabled]='busy', translate) Import JSON
+        input.d-none(type='file', accept='.json,application/json', #picker, (change)='load(picker)')
+        button.btn.btn-secondary(type='button', (click)='download()', [disabled]='busy', translate) Export JSON
+    .alert.alert-info(*ngIf='notice') {{notice | translate}}
+    .alert.alert-warning(*ngIf='error', role='alert') {{error | translate}}
+    p(*ngIf='!entries.length', translate) No entries yet. Add a command or terminal key sequence below.
+    input.form-control.mb-2(*ngIf='entries.length', type='search', [(ngModel)]='filter', [placeholder]='"Filter entries" | translate', [attr.aria-label]='"Filter entries" | translate')
+    .memo-entry.py-2(*ngFor='let entry of entries; let i = index', [hidden]='filter && !(entry.title + " " + entry.value + " " + entry.shortcut).toLowerCase().includes(filter.toLowerCase())')
+        .d-flex.gap-2.mb-2
+            input.form-control([placeholder]='"Name" | translate', [attr.aria-label]='"Name" | translate', maxlength='100', [(ngModel)]='entry.title')
+            select.form-select.w-auto([(ngModel)]='entry.kind', [attr.aria-label]='"Input type" | translate')
+                option(value='command', translate) Command
+                option(value='keys', translate) Terminal keys
+        input.form-control.font-monospace(maxlength='4096', [(ngModel)]='entry.value', [attr.aria-label]='"Input to send" | translate', [placeholder]='entry.kind === "command" ? "pwd" : "Ctrl-B d"')
+        small.text-muted(*ngIf='entry.kind === "keys"', translate) Separate keys with spaces: Ctrl-A to Ctrl-Z, Enter, Tab, Esc, Space, Backspace or a single ASCII character.
+        .d-flex.flex-wrap.align-items-center.gap-2.mt-2
+            label.me-1(*ngIf='entry.kind === "command"')
+                input.me-1(type='checkbox', [(ngModel)]='entry.enter')
+                span(translate) Send Enter
+            button.btn.btn-sm.btn-secondary(type='button', (click)='record(entry)') {{entry.shortcut || ('Record shortcut' | translate)}}
+            button.btn.btn-sm.btn-link(*ngIf='entry.shortcut', type='button', (click)='entry.shortcut = ""', translate) Clear shortcut
+            button.btn.btn-sm.btn-outline-primary.ms-auto(type='button', (click)='use(entry)', [disabled]='busy || !canSend()', translate) Send to terminal
+            button.btn.btn-sm.btn-link(type='button', (click)='entries.splice(i, 1)', translate) Remove
+.modal-footer
+    button.btn.btn-secondary.me-auto(type='button', (click)='add()', [disabled]='busy || entries.length >= limit', translate) Add entry
+    button.btn.btn-secondary(type='button', (click)='modal.dismiss()', [disabled]='busy', translate) Cancel
+    button.btn.btn-primary(type='button', (click)='save()', [disabled]='busy', translate) Save

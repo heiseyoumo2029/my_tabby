@@ -2759,3 +2759,87 @@ msgstr "文件超过预览大小限制，请下载后查看"
 
 msgid "Cannot decode image"
 msgstr "无法解码图片"
+
+msgid "Command memo"
+msgstr "命令备忘录"
+
+msgid "Commands go to the foreground program. Leave Send Enter off to review before executing. Memo exports are plain text; do not store passwords."
+msgstr "输入会发给当前终端的前台程序。不勾选“发送回车”可先检查命令。导出文件是明文，请勿保存密码。"
+
+msgid "Import JSON"
+msgstr "导入 JSON"
+
+msgid "Export JSON"
+msgstr "导出 JSON"
+
+msgid "No entries yet. Add a command or terminal key sequence below."
+msgstr "还没有条目。可以添加常用命令或终端按键序列。"
+
+msgid "Filter entries"
+msgstr "筛选备忘录条目"
+
+msgid "Input type"
+msgstr "输入类型"
+
+msgid "Input to send"
+msgstr "要发送的内容"
+
+msgid "Terminal keys"
+msgstr "终端按键序列"
+
+msgid "Separate keys with spaces: Ctrl-A to Ctrl-Z, Enter, Tab, Esc, Space, Backspace or a single ASCII character."
+msgstr "用空格分隔按键。支持 Ctrl-A 到 Ctrl-Z、Enter、Tab、Esc、Space、Backspace 或单个 ASCII 字符。"
+
+msgid "Record shortcut"
+msgstr "录制触发快捷键"
+
+msgid "Clear shortcut"
+msgstr "清除快捷键"
+
+msgid "Send to terminal"
+msgstr "发送到终端"
+
+msgid "Add entry"
+msgstr "添加条目"
+
+msgid "Sent to the terminal. Save to keep your edits."
+msgstr "已发送到终端；要保留编辑内容，请点保存。"
+
+msgid "Import preview replaces this list. Review and save to apply, or cancel to keep your memo."
+msgstr "导入内容已替换预览列表。请检查后保存；点取消可保留原有备忘录。"
+
+msgid "The original terminal is no longer available."
+msgstr "原终端已断开或不再是当前窗格。"
+
+msgid "A memo shortcut conflicts with a Tabby shortcut."
+msgstr "备忘录触发键与 Tabby 已有快捷键冲突，请更改或清除。"
+
+msgid "Unknown memo entry type."
+msgstr "未知的备忘录条目类型。"
+
+msgid "Unknown terminal key. Example: Ctrl-B d"
+msgstr "无法识别终端按键。格式示例：Ctrl-B d"
+
+msgid "Each memo entry needs a name and valid fields."
+msgstr "请填写每条备忘录的名称和有效内容。"
+
+msgid "A memo can contain up to 128 entries."
+msgstr "备忘录最多可包含 128 个条目。"
+
+msgid "Use a modified letter, number, navigation key or F1–F24."
+msgstr "请录制带 Ctrl、Alt 或系统键的字母、数字或导航键，或者 F1–F24。"
+
+msgid "Two memo entries use the same shortcut."
+msgstr "有两条备忘录使用了相同的触发快捷键。"
+
+msgid "Memo file exceeds 2 MiB."
+msgstr "备忘录文件超过 2 MiB。"
+
+msgid "Not a valid memo JSON file."
+msgstr "不是有效的备忘录 JSON 文件。"
+
+msgid "Unsupported memo format or version."
+msgstr "不支持的备忘录格式或版本。"
+
+msgid "Enter a single line of text (up to 4096 characters)."
+msgstr "请输入单行文本，最多 4096 个字符。"

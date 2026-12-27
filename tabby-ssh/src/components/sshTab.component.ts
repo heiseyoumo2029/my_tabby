@@ -465,7 +465,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     }
 
     get terminalInputEnabled (): boolean {
-        return !this.fileLayout && (!this.splitLayout || !document.activeElement?.closest('sftp-panel'))
+        return !this.activeKIPrompt && !this.fileLayout && (!this.splitLayout || !document.activeElement?.closest('sftp-panel'))
     }
 
     activateFiles (event: MouseEvent): void {

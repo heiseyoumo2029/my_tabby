@@ -19,6 +19,11 @@
 - 原生 HotkeyProvider 提供八个 SSH 命令槽，只向当前终端输入，可选 Enter。xterm.js 负责 IME 提交；恢复新 shell 的输入模式，广播排除鼠标包。
 - 活动客户端按本窗口设置 tmux 原生 largest 策略并在返回时请求重绘。远端 3.0a/3.4 矩阵覆盖第二个客户端 attach/resize/detach；不同输入法、桌面分屏与实际 TUI 状态栏需真机验收。
 
+### Tabby 命令备忘录（in progress：已接入，待远端与桌面验收）
+
+- 设置左边的备忘录管理通用终端命令和按键录入，支持筛选、显式发送及单组合键触发；导入采用版本化 JSON，预览保存后才替换备忘录，不触碰连接配置。
+- 通过 `tabby-terminal/src/memo` 接入工具栏、已有快捷键录制器和终端焦点；tmux 不需要安装此功能。原有 SSH 命令槽保持独立。
+
 ## Planned Features
 
 ### 连接信息复制
@@ -86,3 +91,5 @@
 
 - 2026-12-27：接入 SSH 文件工作区、可选执行的命令绑定、tmux 多客户端尺寸策略与终端输入修复。
 - 2026-12-27：快速拼音连续组词按 composition 生命周期隔离未标记的按键和预编辑 insertText，远端 Chromium/xterm 回归比对实际 onData。
+
+- 2026-12-27：增加 Tabby 客户端命令备忘录、终端按键输入与可移植 JSON 备份。

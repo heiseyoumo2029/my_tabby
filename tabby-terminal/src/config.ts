@@ -17,6 +17,7 @@ export class TerminalConfigProvider extends ConfigProvider {
         },
         terminal: {
             frontend: 'xterm-webgl',
+            commandMemo: [],
             fontSize: 14,
             fontWeight: 400,
             fontWeightBold: 700,

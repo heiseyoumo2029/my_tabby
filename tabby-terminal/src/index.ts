@@ -5,7 +5,7 @@ import { NgbModule } from '@ng-bootstrap/ng-bootstrap'
 import { ToastrModule } from 'ngx-toastr'
 import { NgxColorsModule } from 'ngx-colors'
 
-import TabbyCorePlugin, { ConfigProvider, HotkeyProvider, TabContextMenuItemProvider, CLIHandler } from 'tabby-core'
+import TabbyCorePlugin, { ToolbarButtonProvider, ConfigProvider, HotkeyProvider, TabContextMenuItemProvider, CLIHandler } from 'tabby-core'
 import { SettingsTabProvider } from 'tabby-settings'
 
 import { AppearanceSettingsTabComponent } from './components/appearanceSettingsTab.component'
@@ -31,6 +31,8 @@ import { TerminalConfigProvider } from './config'
 import { TerminalHotkeyProvider } from './hotkeys'
 import { CopyPasteContextMenu, MiscContextMenu, LegacyContextMenu, ReconnectContextMenu, SaveAsProfileContextMenu } from './tabContextMenu'
 
+import { MemoModalComponent } from './memo/memoModal.component'
+import { MemoToolbar, MemoShortcuts } from './memo/integration'
 import { Frontend } from './frontends/frontend'
 import { XTermFrontend, XTermWebGLFrontend } from './frontends/xtermFrontend'
 import { TerminalCLIHandler } from './cli'
@@ -47,6 +49,8 @@ import { DefaultColorSchemes } from './colorSchemes'
         NgxColorsModule,
     ],
     providers: [
+        { provide: ToolbarButtonProvider, useClass: MemoToolbar, multi: true },
+        { provide: TerminalDecorator, useClass: MemoShortcuts, multi: true },
         { provide: SettingsTabProvider, useClass: AppearanceSettingsTabProvider, multi: true },
         { provide: SettingsTabProvider, useClass: ColorSchemeSettingsTabProvider, multi: true },
         { provide: SettingsTabProvider, useClass: TerminalSettingsTabProvider, multi: true },
@@ -66,6 +70,7 @@ import { DefaultColorSchemes } from './colorSchemes'
         { provide: TerminalColorSchemeProvider, useClass: DefaultColorSchemes, multi: true },
     ],
     declarations: [
+        MemoModalComponent,
         ColorPickerComponent,
         ColorSchemePreviewComponent,
         ColorSchemeSelectorComponent,
