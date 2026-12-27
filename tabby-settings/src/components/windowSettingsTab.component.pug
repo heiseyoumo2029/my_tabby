@@ -9,6 +9,23 @@ h3.mb-3(translate) Window
     )
         option(*ngFor='let theme of themes', [ngValue]='theme.name') {{theme.name|translate}}
 
+.form-line.flex-wrap(*ngIf='themeService.findCurrentTheme() as currentTheme')
+    .header
+        label.title(for='tabby-interface-palette', translate) Tabby interface palette
+        .description(*ngIf='currentTheme.followsColorScheme; else fixedTheme', translate) Changes the Tabby interface, not the terminal colors.
+        ng-template(#fixedTheme)
+            .description(translate) The current theme supplies its own interface colors.
+    .d-flex.align-items-center.flex-wrap.gap-2
+        select#tabby-interface-palette.form-select.w-auto(
+            [disabled]='!currentTheme.followsColorScheme',
+            [ngModel]='selectedPalette?.id ?? followTerminal',
+            (ngModelChange)='setPalette($event)'
+        )
+            option([ngValue]='followTerminal', translate) Follow terminal colors
+            option(*ngFor='let palette of palettes', [ngValue]='palette.id') {{palette.name|translate}}
+        span.palette-sample(*ngIf='selectedPalette as sample', [hidden]='!currentTheme.followsColorScheme', aria-hidden='true', [style.background-color]='sample.background', [style.color]='sample.foreground', [style.border-bottom-color]='sample.accent') Aa
+        button.btn.btn-secondary(type='button', [disabled]='config.store.appearance.uiPalette === followTerminal', (click)='setPalette(followTerminal)', translate) Reset palette
+
 .form-line
     .header
         .title(translate) Spaciness

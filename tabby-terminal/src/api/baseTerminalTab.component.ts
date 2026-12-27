@@ -78,6 +78,9 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
     @ViewChild('content') content
 
     /** @hidden */
+    @HostBinding('class.terminal-surface') readonly terminalSurface = true
+
+    /** @hidden */
     @HostBinding('style.background-color') backgroundColor: string|null = null
 
     /** @hidden */

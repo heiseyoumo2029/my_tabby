@@ -2843,3 +2843,63 @@ msgstr "不支持的备忘录格式或版本。"
 
 msgid "Enter a single line of text (up to 4096 characters)."
 msgstr "请输入单行文本，最多 4096 个字符。"
+
+msgid "Tabby interface palette"
+msgstr "Tabby 界面配色"
+
+msgid "Changes the Tabby interface, not the terminal colors."
+msgstr "只改变 Tabby 界面，不改变终端配色。"
+
+msgid "The current theme supplies its own interface colors."
+msgstr "当前主题自行控制界面颜色，不使用此配色。"
+
+msgid "Follow terminal colors"
+msgstr "跟随终端配色"
+
+msgid "Reset palette"
+msgstr "重置配色"
+
+msgid "Midnight Blue"
+msgstr "午夜蓝"
+
+msgid "Soft Graphite"
+msgstr "石墨灰"
+
+msgid "Deep Ocean"
+msgstr "深海"
+
+msgid "Pine Forest"
+msgstr "松林"
+
+msgid "Night Amethyst"
+msgstr "夜紫晶"
+
+msgid "Copper Ember"
+msgstr "铜焰"
+
+msgid "Rosewood"
+msgstr "玫瑰木"
+
+msgid "Ink and Gold"
+msgstr "墨金"
+
+msgid "Nordic Slate"
+msgstr "北欧青灰"
+
+msgid "Blue Porcelain"
+msgstr "青花瓷"
+
+msgid "Warm Parchment"
+msgstr "暖羊皮纸"
+
+msgid "Pale Sage"
+msgstr "浅鼠尾草"
+
+msgid "Lilac Mist"
+msgstr "丁香薄雾"
+
+msgid "Coral Dawn"
+msgstr "珊瑚晨光"
+
+msgid "Glacier Ice"
+msgstr "冰川"

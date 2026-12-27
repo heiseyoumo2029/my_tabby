@@ -131,6 +131,7 @@ jobs:
           node tabby-ssh/test/workingDirectoryMode.test.cjs
           node tabby-terminal/test/oscWorkingDirectory.test.cjs
           node tabby-core/test-transfer-location.cjs
+          node tabby-core/test-interface-palettes.cjs
           yarn run build
           node scripts/prepackage-plugins.mjs
           sed -i '' 's/updateInfo = await/\/\/updateInfo = await/g' node_modules/app-builder-lib/out/targets/ArchiveTarget.js
@@ -213,6 +214,8 @@ jobs:
           node tabby-terminal/test/oscWorkingDirectory.test.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tabby-core/test-transfer-location.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tabby-core/test-interface-palettes.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           yarn run build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

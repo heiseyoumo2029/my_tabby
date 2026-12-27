@@ -122,6 +122,10 @@
 <a name="themes"></a>
 # 主题
 
+在 **设置 → 窗口 → Tabby 界面配色** 可选 9 套深色和 6 套浅色方案。标签栏、侧栏和设置页会立即换色，无需重启；终端文字、ANSI 颜色和 SSH/tmux 配色保持不变。
+
+点击 **重置配色** 即恢复“跟随终端配色”，继续沿用原来的深色、浅色或跟随系统设置；不会清除自定义 CSS 或其他配置。若此项不可选，请先将同页的“主题”切回“依照配色方案”：部分插件主题自行控制界面颜色。
+
 * [hype](https://github.com/Eugeny/tabby-theme-hype) - 受 Hyper 启发的主题
 * [relaxed](https://github.com/Relaxed-Theme/relaxed-terminal-themes#terminus) - 为 Tabby 打造的 Relaxed 主题
 * [gruvbox](https://github.com/porkloin/terminus-theme-gruvbox)

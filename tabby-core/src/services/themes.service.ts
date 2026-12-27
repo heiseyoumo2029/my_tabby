@@ -4,6 +4,7 @@ import * as Color from 'color'
 import { ConfigService } from '../services/config.service'
 import { TerminalColorScheme, Theme } from '../api/theme'
 import { PlatformService, PlatformTheme } from '../api/platform'
+import { findInterfacePalette } from '../api/interfacePalettes'
 import { NewTheme } from '../theme'
 
 @Injectable({ providedIn: 'root' })
@@ -44,11 +45,16 @@ export class ThemesService {
     }
 
     private applyThemeVariables () {
-        if (!this.findCurrentTheme().followsColorScheme) {
+        const followsScheme = this.findCurrentTheme().followsColorScheme
+        const appearance = this.getConfigStoreOrDefaults().appearance
+        const terminal = this._getActiveColorScheme()
+        const preset = followsScheme ? findInterfacePalette(appearance.uiPalette) : undefined
+        document.documentElement.classList.toggle('separate-interface-palette', !!preset)
+        if (!followsScheme) {
             document.documentElement.style.cssText = this.rootElementStyleBackup
         }
 
-        const theme = this._getActiveColorScheme()
+        const theme = preset ?? terminal
         const isDark = Color(theme.background).luminosity() < Color(theme.foreground).luminosity()
 
         function more (some, factor) {
@@ -65,19 +71,26 @@ export class ThemesService {
             return Color(some).lighten(factor)
         }
 
-        let background = Color(theme.background)
-        if (this.getConfigStoreOrDefaults().appearance.vibrancy) {
-            background = background.fade(0.6)
-        }
-        // const background = theme.background
+        const surface = (color: string) => appearance.vibrancy ? Color(color).fade(0.6) : Color(color)
+        const background = surface(theme.background)
         const backgroundMore = more(background.string(), 0.25).string()
-        // const backgroundMore =more(theme.background, 0.25).string()
         const accentIndex = 4
         const vars: Record<string, string> = {}
         const contrastPairs: string[][] = []
 
         vars['--body-bg'] = background.string()
-        if (this.findCurrentTheme().followsColorScheme) {
+        if (preset) {
+            // xterm can be transparent: keep the composited layers behind it identical to follow mode.
+            const terminalBg = Color(terminal.background)
+            const dark = terminalBg.luminosity() < Color(terminal.foreground).luminosity()
+            vars['--terminal-backdrop'] = surface(terminal.background).string()
+            const tint = dark ? terminalBg.darken(0.75) : terminalBg.lighten(0.75)
+            vars['--terminal-vibrancy-rgb'] = Color(tint.string()).rgb().array().join(', ')
+        } else {
+            document.documentElement.style.removeProperty('--terminal-backdrop')
+            document.documentElement.style.removeProperty('--terminal-vibrancy-rgb')
+        }
+        if (followsScheme) {
             vars['--bs-body-bg'] = theme.background
             vars['--bs-body-color'] = theme.foreground
             vars['--bs-black'] = theme.colors[0]

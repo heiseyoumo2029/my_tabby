@@ -93,6 +93,23 @@ body {
     --bs-emphasis-color: var(--theme-fg-less-2);
 }
 
+// A transparent terminal sees body, the vibrant app root, and its tab body.
+// Only substitute those layers while a terminal is visible; keep the chrome themed.
+.separate-interface-palette {
+    body:has(.content-tab-active .terminal-surface),
+    tab-body:has(.terminal-surface) {
+        background: var(--terminal-backdrop);
+    }
+
+    app-root.vibrant:has(.content-tab-active .terminal-surface) {
+        background: rgba(var(--terminal-vibrancy-rgb), .65);
+    }
+
+    tab-body:has(.terminal-surface) split-tab > .child:not(.terminal-surface) {
+        background-color: var(--body-bg);
+    }
+}
+
 .list-group {
     --bs-list-group-bg: var(--theme-bg-more);
     --bs-list-group-border-color: var(--theme-bg-more-2);

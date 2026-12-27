@@ -12,6 +12,10 @@ import {
     BaseComponent,
     Screen,
     PlatformService,
+    ThemesService,
+    INTERFACE_PALETTES,
+    FOLLOW_TERMINAL_PALETTE,
+    findInterfacePalette,
 } from 'tabby-core'
 
 
@@ -19,8 +23,11 @@ import {
 @Component({
     selector: 'window-settings-tab',
     templateUrl: './windowSettingsTab.component.pug',
+    styles: ['.palette-sample { padding: .1em .45em; border-radius: .2em; border-bottom: .25em solid; }'],
 })
 export class WindowSettingsTabComponent extends BaseComponent {
+    readonly palettes = INTERFACE_PALETTES
+    readonly followTerminal = FOLLOW_TERMINAL_PALETTE
     screens: Screen[]
     Platform = Platform
     isFluentVibrancySupported = false
@@ -32,6 +39,7 @@ export class WindowSettingsTabComponent extends BaseComponent {
         public hostApp: HostAppService,
         public platform: PlatformService,
         public zone: NgZone,
+        public themeService: ThemesService,
         @Inject(Theme) public themes: Theme[],
         @Optional() public docking?: DockingService,
     ) {
@@ -48,6 +56,15 @@ export class WindowSettingsTabComponent extends BaseComponent {
         }
 
         this.isFluentVibrancySupported = isWindowsBuild(WIN_BUILD_FLUENT_BG_SUPPORTED)
+    }
+
+    get selectedPalette () {
+        return findInterfacePalette(this.config.store.appearance.uiPalette)
+    }
+
+    setPalette (id: string): void {
+        this.config.store.appearance.uiPalette = findInterfacePalette(id)?.id ?? this.followTerminal
+        this.config.save()
     }
 
     @debounce(500)
