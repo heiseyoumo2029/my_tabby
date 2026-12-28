@@ -176,6 +176,41 @@ test('actual ConfigService restore re-encrypts under destination Vault; errors l
     await config.load()
     assert.equal(config.store.profiles[0].options.password, 'fixture-password')
     assert.equal(config.store.configSync.token, 'local-only')
+    const first = crypto.randomUUID(), second = crypto.randomUUID()
+    await config.withEncryptedSnapshot(async v => v, { expected: null, next: first })
+    vault.isOpen = () => true
+    const recovery = '[{"test":"work-runtime-only"}]'
+    await config.saveManagedTabRecovery(first, recovery)
+    await config.save()
+    assert(!disk.includes('work-runtime-only'))
+    assert(!disk.includes(first))
+    await config.load()
+    assert.equal(config.activeEnvironmentId, first)
+    assert(!config.readRaw().includes(first))
+    assert.equal(config.getManagedTabRecovery(), recovery)
+    assert(!config.readRaw().includes('work-runtime-only'))
+    await config.withEncryptedSnapshot(async v => {
+        assert(!('managedEnvironmentId' in v.config))
+        assert(!('managedTabRecovery' in v.config))
+        // Even a caller supplying its own value cannot rebind the live config.
+        return { ...v, config: { ...v.config, managedEnvironmentId: second } }
+    })
+    assert.equal(config.activeEnvironmentId, first)
+    await assert.rejects(config.withEncryptedSnapshot(async v => v, { expected: null, next: second }))
+    refuse = true
+    await assert.rejects(config.withEncryptedSnapshot(async v => v, { expected: first, next: second }))
+    refuse = false
+    assert.equal(config.activeEnvironmentId, first)
+    await config.load()
+    assert.equal(config.activeEnvironmentId, first)
+    await config.withEncryptedSnapshot(async v => v, { expected: first, next: second })
+    await config.load()
+    assert.equal(config.activeEnvironmentId, second)
+    assert.equal(config.getManagedTabRecovery(), null)
+    await config.saveManagedTabRecovery(first, recovery)
+    assert.equal(config.getManagedTabRecovery(), null)
+    await config.withEncryptedSnapshot(async v => v, { expected: second, next: null })
+    assert.equal(config.activeEnvironmentId, null)
 })
 
 test('named configuration library travels between independent vaults without flattening plugin settings or credentials', async () => {
@@ -237,7 +272,7 @@ test('library persistence is exclusive, atomic across competing writers, and ind
     } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('library settings capture, restart, rename, restore cancellation and rollback copy', async () => {
+test('library UI tracks Work/Personal, newest edits, restart, rollback, safe switch and detach', async () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'library-ui-'))
     const js = ts.transpileModule(fs.readFileSync('tabby-electron/src/backup/library.component.ts', 'utf8'), {
         compilerOptions: { experimentalDecorators: true, target: ts.ScriptTarget.ES2021, module: ts.ModuleKind.CommonJS },
@@ -245,13 +280,21 @@ test('library settings capture, restart, rename, restore cancellation and rollba
     const defs = {}
     Function('exports', 'require', js)(defs, name => {
         if (name === '@angular/core') { return { Component: () => () => {}, Injectable: () => () => {} } }
-        if (name === 'tabby-settings') { return { SettingsTabProvider: class {} } }
+        if (name === 'tabby-settings') { return { SettingsTabProvider: class {}, SettingsTabComponent: class {} } }
         if (name.startsWith('./')) { return require('../src/backup/' + name.slice(2) + '.ts') }
         return require(name)
     })
     let current = fixture(), change = false
-    const cfg = { store: { encrypted: true, vault: {} }, withEncryptedSnapshot: async fn => {
-        const next = await fn(structuredClone(current)); if (next) { current = next; change = true }
+    let restartCount = 0, refuseConfig = false
+    const app = { tabs: [] }
+    const cfg = { activeEnvironmentId: null, store: { encrypted: true, vault: {} }, withEncryptedSnapshot: async (fn, binding) => {
+        if (binding) { assert.equal(cfg.activeEnvironmentId, binding.expected) }
+        const next = await fn(structuredClone(current))
+        if (next) {
+            if (refuseConfig) { throw Error('fault') }
+            current = next; change = true
+            if (binding) { cfg.activeEnvironmentId = binding.next }
+        }
     } }
     const file = path.join(folder, 'rollback.tabbyenc')
     let cancelBackup = true
@@ -260,7 +303,7 @@ test('library settings capture, restart, rename, restore cancellation and rollba
         dialog: { showMessageBox: async () => ({ response: 1 }),
             showSaveDialog: async () => ({ canceled: cancelBackup, filePath: file }) },
     }
-    const create = () => new defs.LibrarySettingsComponent(cfg, { getConfigPath: () => path.join(folder, 'config.yaml'), getAppVersion: () => 'test' }, {}, electron)
+    const create = () => new defs.LibrarySettingsComponent(cfg, { getConfigPath: () => path.join(folder, 'config.yaml'), getAppVersion: () => 'test' }, {}, electron, app, { relaunch: () => { restartCount++ } })
     let ui = create()
     try {
         ui.pass = ui.repeat = pass; await ui.run('create')
@@ -280,6 +323,42 @@ test('library settings capture, restart, rename, restore cancellation and rollba
         assert.equal(change, true, ui.status); assert.deepEqual(current, fixture())
         assert.deepEqual(await unseal(await readPacket(file), pass), { ...baseline, scope: 'full' })
         await ui.run('delete', id); assert.equal(ui.rows.length, 0)
+        ui.name = 'Work'; await ui.run('clone')
+        const work = cfg.activeEnvironmentId
+        assert(work, ui.status)
+        assert.equal(ui.activeName, 'Work')
+        current.config.hotkeys = { shortcut: 'work-only' }
+        current.secrets[0].value = 'work-vault-change'
+        const modifiedWork = structuredClone(current)
+        app.tabs.push({})
+        ui.name = 'Personal'; await ui.run('blank')
+        assert.equal(cfg.activeEnvironmentId, work); assert.equal(restartCount, 0)
+        app.tabs.pop()
+        await ui.run('blank')
+        const personal = cfg.activeEnvironmentId
+        assert(personal && personal !== work, ui.status)
+        assert.equal(restartCount, 1)
+        assert.deepEqual(current, { config: { version: 8 }, secrets: [] })
+        current.config.hotkeys = { shortcut: 'personal-only' }
+        // Simulate closing and re-opening the settings, without an unlocked library.
+        ui.ngOnDestroy(); ui = create(); ui.pass = pass; await ui.run('unlock')
+        assert.equal(ui.activeName, 'Personal')
+        await ui.run('delete', personal)
+        assert(ui.rows.some(r => r.id === personal))
+        refuseConfig = true; await ui.run('switch', work); refuseConfig = false
+        assert.equal(cfg.activeEnvironmentId, personal); assert.equal(restartCount, 1)
+        await ui.run('switch', work)
+        assert.equal(ui.owner, work, ui.status); assert.deepEqual(current, modifiedWork)
+        // Exporting the active entry must include edits even without a switch.
+        current.config.hotkeys.shortcut = 'just-edited'
+        fs.unlinkSync(file)
+        await ui.run('export-one', work)
+        assert.equal((await unseal(await readPacket(file), pass)).config.hotkeys.shortcut, 'just-edited')
+        await ui.run('switch', personal)
+        assert.equal(current.config.hotkeys.shortcut, 'personal-only')
+        await ui.run('detach'); assert.equal(ui.owner, null); assert.equal(current.config.hotkeys.shortcut, 'personal-only')
+        await ui.run('switch', work)
+        assert(ui.rows.some(r => r.name.startsWith('切换前的本机环境')))
         ui.lock(); assert.equal(ui.opened, false)
     } finally { ui.ngOnDestroy(); fs.rmSync(folder, { recursive: true, force: true }) }
 })

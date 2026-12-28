@@ -233,29 +233,73 @@ export class ConfigService {
     // Ordinary saves and encrypted restores must share the same ordering.
     private queueWrite = serializeFunction((operation: () => Promise<void>) => operation())
 
-    async withEncryptedSnapshot (operation: (snapshot: Vault) => Promise<Vault | void>): Promise<void> {
+    // Local ownership of the live working copy. Never include it in a portable snapshot.
+    get activeEnvironmentId (): string | null {
+        return this._store?.managedEnvironmentId ?? null
+    }
+
+    // Session recovery is local runtime state, not part of a portable environment.
+    getManagedTabRecovery (): string | null {
+        return this.activeEnvironmentId ? this._store.managedTabRecovery ?? null : null
+    }
+
+    async saveManagedTabRecovery (owner: string, tokens: string): Promise<void> {
+        if (tokens.length > 1024 * 1024) { tokens = '[]' }
+        await this.queueWrite(async () => {
+            if (owner !== this.activeEnvironmentId || !this.store.encrypted || !this.vault.isOpen() ||
+                this._store.managedTabRecovery === tokens) { return }
+            const previous = this._store.managedTabRecovery
+            this._store.managedTabRecovery = tokens
+            try {
+                await this.saveCurrent()
+            } catch (e) {
+                this._store.managedTabRecovery = previous
+                throw e
+            }
+        })
+    }
+
+    async withEncryptedSnapshot (operation: (snapshot: Vault) => Promise<Vault | void>,
+        binding?: { expected: string | null, next: string | null }): Promise<void> {
         await this.queueWrite(async () => {
             await lastValueFrom(this.ready$)
             const original = this.vault.store
             if (!original || this.store.encrypted !== true || this.store.configSync?.auto) {
                 throw new Error('Encrypted local configuration required; turn off Tabby Web auto-sync')
             }
+            const owner = this.activeEnvironmentId
+            if (binding && (owner !== binding.expected || (binding.next !== null &&
+                !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(binding.next)))) {
+                throw new Error('Active environment changed or invalid environment ID')
+            }
             const revision = JSON.stringify(this._store)
             const config = JSON.parse(revision)
             delete config.vault
             delete config.encrypted
             delete config.configSync
+            delete config.managedTabRecovery
+            delete config.managedEnvironmentId
             const pass = await this.vault.getPassphrase()
             const current = await this.vault.decrypt(original, pass)
             const candidate = await operation({ config, secrets: current.secrets })
             if (!candidate) { return }
             // Never route imported plaintext through writeRaw, store, or normal save().
-            const encrypted = await this.vault.encrypt(candidate, pass)
+            const localConfig = { ...candidate.config }
+            delete localConfig.managedTabRecovery
+            delete localConfig.managedEnvironmentId
+            const nextOwner = binding ? binding.next : owner
+            if (nextOwner) {
+                localConfig.managedEnvironmentId = nextOwner
+                if (nextOwner === owner && this._store.managedTabRecovery) {
+                    localConfig.managedTabRecovery = this._store.managedTabRecovery
+                }
+            }
+            const encrypted = await this.vault.encrypt({ config: localConfig, secrets: candidate.secrets }, pass)
             if (!encrypted || this.vault.store !== original || revision !== JSON.stringify(this._store)) {
                 throw new Error('Configuration changed during restore')
             }
             const wrapper = { encrypted: true, vault: encrypted, configSync: this._store.configSync }
-            const next = { ...candidate.config, ...wrapper }
+            const next = { ...localConfig, ...wrapper }
             const proxy = new ConfigProxy(next, this.defaults)
             await this.platform.saveConfig(yaml.dump(wrapper))
             this._store = next
@@ -267,6 +311,9 @@ export class ConfigService {
 
     private async saveCurrent (): Promise<void> {
         await lastValueFrom(this.ready$)
+        if (this.activeEnvironmentId && (!this.store.encrypted || this.store.configSync?.auto)) {
+            throw new Error('Managed environments require local encryption and manual synchronization')
+        }
         if (!this._store) {
             throw new Error('Cannot save an empty store')
         }
@@ -283,6 +330,8 @@ export class ConfigService {
     readRaw (): string {
         // Scrub undefined values
         const cleanStore = JSON.parse(JSON.stringify(this._store))
+        delete cleanStore.managedTabRecovery
+        delete cleanStore.managedEnvironmentId
         return yaml.dump(cleanStore)
     }
 
@@ -290,7 +339,17 @@ export class ConfigService {
      * Writes config YAML as string
      */
     async writeRaw (data: string): Promise<void> {
-        this._store = yaml.load(data)
+        const next = yaml.load(data) as Record<string, any>
+        if (!next || typeof next !== 'object' || Array.isArray(next)) { throw new Error('Invalid configuration') }
+        delete next.managedTabRecovery
+        delete next.managedEnvironmentId
+        const owner = this.activeEnvironmentId
+        if (owner) {
+            if (next.encrypted !== true || next.configSync?.auto) { throw new Error('Managed environments must remain encrypted') }
+            next.managedEnvironmentId = owner
+            if (this._store.managedTabRecovery) { next.managedTabRecovery = this._store.managedTabRecovery }
+        }
+        this._store = next
         await this.save()
         await this.load()
         this.emitChange()

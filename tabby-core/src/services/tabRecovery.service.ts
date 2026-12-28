@@ -23,11 +23,18 @@ export class TabRecoveryService {
         if (!this.enabled || !this.config.store.recoverTabs) {
             return
         }
-        window.localStorage.tabsRecovery = JSON.stringify(
+        const owner = this.config.activeEnvironmentId
+        const tokens = JSON.stringify(
             (await Promise.all(
                 tabs.map(async tab => this.getFullRecoveryToken(tab, { includeState: true })),
             )).filter(token => !!token),
         )
+        if (owner !== this.config.activeEnvironmentId) { return }
+        if (owner) {
+            await this.config.saveManagedTabRecovery(owner, tokens).catch(() => this.logger.warn('Could not save managed tab recovery'))
+        } else {
+            window.localStorage.tabsRecovery = tokens
+        }
     }
 
     async getFullRecoveryToken (tab: BaseTabComponent, options?: GetRecoveryTokenOptions): Promise<RecoveryToken|null> {
@@ -70,9 +77,10 @@ export class TabRecoveryService {
     }
 
     async recoverTabs (): Promise<NewTabParameters<BaseTabComponent>[]> {
-        if (window.localStorage.tabsRecovery) {
+        const saved = this.config.activeEnvironmentId ? this.config.getManagedTabRecovery() : window.localStorage.tabsRecovery
+        if (saved) {
             const tabs: NewTabParameters<BaseTabComponent>[] = []
-            for (const token of JSON.parse(window.localStorage.tabsRecovery)) {
+            for (const token of JSON.parse(saved)) {
                 const tab = await this.recoverTab(token)
                 if (tab) {
                     tabs.push(tab)

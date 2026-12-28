@@ -44,7 +44,7 @@ export class ConfigSyncService {
     }
 
     isEnabled (): boolean {
-        return this.isAvailable() &&
+        return this.isAvailable() && !this.config.activeEnvironmentId &&
             !!this.config.store.configSync.host &&
             !!this.config.store.configSync.token &&
             !!this.config.store.configSync.configID
@@ -153,6 +153,7 @@ export class ConfigSyncService {
     }
 
     private async writeConfigDataFromSync (data: any) {
+        if (this.config.activeEnvironmentId) { throw new Error('Cannot replace a managed environment via legacy config sync') }
         await this.platform.saveConfig(yaml.dump(data))
         await this.config.load()
         await this.config.save()

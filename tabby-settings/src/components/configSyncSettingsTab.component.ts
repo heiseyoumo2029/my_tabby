@@ -30,6 +30,7 @@ export class ConfigSyncSettingsTabComponent extends BaseComponent {
     }
 
     async ngOnInit () {
+        if (this.config.activeEnvironmentId) { return }
         await this.testConnection()
         this.loadConfigs()
     }

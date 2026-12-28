@@ -44,6 +44,7 @@ export class VaultSettingsTabComponent extends BaseComponent {
     }
 
     async disableVault () {
+        if (this.config.activeEnvironmentId) { return }
         if ((await this.platform.showMessageBox(
             {
                 type: 'warning',
@@ -75,6 +76,7 @@ export class VaultSettingsTabComponent extends BaseComponent {
     }
 
     async toggleConfigEncrypted () {
+        if (this.config.activeEnvironmentId) { return }
         this.config.store.encrypted = !this.config.store.encrypted
         try {
             await this.config.save()

@@ -14,7 +14,7 @@ div(*ngIf='vault.isEnabled()')
                 a(ngbDropdownItem, (click)='changePassphrase()')
                     i.fas.fa-fw.fa-key
                     span(translate) Change the master passphrase
-                a(ngbDropdownItem, (click)='disableVault()')
+                a(ngbDropdownItem, *ngIf='!config.activeEnvironmentId', (click)='disableVault()')
                     i.fas.fa-fw.fa-radiation-alt
                     span(translate) Erase the Vault
 
@@ -65,7 +65,9 @@ div(*ngIf='vault.isEnabled()')
             .header
                 .title(translate) Encrypt config file
                 .description(translate) Puts all of Tabby's configuration into the vault
+            small.text-muted(*ngIf='config.activeEnvironmentId') 命名环境必须保持整套配置加密。
             toggle(
+                *ngIf='!config.activeEnvironmentId',
                 [ngModel]='config.store.encrypted',
                 (click)='toggleConfigEncrypted()',
             )

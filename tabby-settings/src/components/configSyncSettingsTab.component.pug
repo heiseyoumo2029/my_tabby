@@ -1,6 +1,7 @@
 h3.mb-3(translate) Config sync
+p.text-muted(*ngIf='config.activeEnvironmentId') 使用命名环境时停用 Tabby Web 配置同步。请使用「我的配置库」迁移环境。
 
-ul.nav-tabs(ngbNav, #nav='ngbNav')
+ul.nav-tabs(ngbNav, #nav='ngbNav', [hidden]='!!config.activeEnvironmentId')
     li(ngbNavItem)
         a(ngbNavLink, translate) Sync
         ng-template(ngbNavContent)
@@ -138,4 +139,4 @@ ul.nav-tabs(ngbNav, #nav='ngbNav')
                     (ngModelChange)='config.save()',
                 )
 
-div([ngbNavOutlet]='nav')
+div([ngbNavOutlet]='nav', [hidden]='!!config.activeEnvironmentId')

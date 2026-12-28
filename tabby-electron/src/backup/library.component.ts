@@ -1,16 +1,17 @@
 import { Component, Injectable, OnDestroy } from '@angular/core'
 import { dirname, join } from 'path'
-import { ConfigService, PlatformService, ProfilesService } from 'tabby-core'
-import { SettingsTabProvider } from 'tabby-settings'
+import { AppService, ConfigService, HostAppService, PlatformService, ProfilesService } from 'tabby-core'
+import { SettingsTabComponent, SettingsTabProvider } from 'tabby-settings'
 import { ElectronService } from '../services/electron.service'
 import { BackupError, check, maxLibraryPacket, seal, unseal } from './envelope'
 import { readPacket, writeNewPacket } from './files'
 import { commitLibrary, Library, LibraryEntry, mergeLibraries, named, newEntry, openLibrary, packLibrary, readLocalLibrary } from './library'
 import { applySnapshot, requireEncryptedLocal } from './restore'
 import { inspect } from './snapshot'
+import { checkpoint, prepareSwitch, workingCopy } from './environments'
 import { dav, replaceCondition } from './webdav'
 
-type Action = 'unlock' | 'create' | 'capture' | 'load-one' | 'load-all' | 'export-all' | 'export-one' | 'rename' | 'delete' | 'apply' | 'upload' | 'download'
+type Action = 'unlock' | 'create' | 'capture' | 'load-one' | 'load-all' | 'export-all' | 'export-one' | 'rename' | 'delete' | 'apply' | 'upload' | 'download' | 'clone' | 'blank' | 'switch' | 'checkpoint' | 'detach'
 type Ext = 'tabbylib' | 'tabbyenc'
 const filters = (ext: Ext) => [{ name: 'Tabby encrypted file', extensions: [ext] }]
 const idleMs = 5 * 60 * 1000
@@ -30,9 +31,10 @@ function summary (entry: LibraryEntry) {
     host: { class: 'content-box', '(keydown)': 'touch()', '(pointerdown)': 'touch()' },
     template: `
         <h3>我的配置库</h3>
-        <p>把当前环境命名保存，之后可以整套恢复。库中的条目名称、连接、设置和凭据均加密；解锁不等于应用配置。</p>
+        <p>连接、分组、外观、快捷键、插件设置和 Vault 作为一套环境切换。日常修改保存到当前环境；切换前会把它写回配置库。</p>
         <fieldset [disabled]="busy">
             <ng-container *ngIf="!opened">
+                <p *ngIf="owner">已在使用一个命名环境。锁库不影响日常保存，解锁即可查看名称或切换。</p>
                 <label class="d-block mb-2">本机配置库口令（至少 16 个字符）
                     <input class="form-control" type="password" autocomplete="new-password" maxlength="1024" [(ngModel)]="pass">
                 </label>
@@ -44,6 +46,11 @@ function summary (entry: LibraryEntry) {
                 <p class="text-muted mt-2">新机器上先创建库，再导入整库副本；两台机器的本机库口令可以不同。</p>
             </ng-container>
             <ng-container *ngIf="opened">
+                <h5>当前环境：{{ activeName }}</h5>
+                <div *ngIf="owner" class="mb-2">
+                    <button class="btn btn-secondary me-2" (click)="run('checkpoint')">立即写回当前环境</button>
+                    <button class="btn btn-secondary" (click)="run('detach')">退出环境管理</button>
+                </div>
                 <button class="btn btn-secondary me-2" (click)="run('export-all')">导出整库副本</button>
                 <button class="btn btn-secondary me-2" (click)="run('load-all')">导入并合并整库</button>
                 <button class="btn btn-secondary" (click)="lock()">锁定</button>
@@ -54,7 +61,9 @@ function summary (entry: LibraryEntry) {
                 <label class="d-block mb-2">环境名称（保存当前、导入单条或重命名时使用）
                     <input class="form-control" maxlength="100" placeholder="例如：工作环境" [(ngModel)]="name">
                 </label>
-                <button class="btn btn-primary me-2" (click)="run('capture')">保存当前整套配置</button>
+                <button class="btn btn-primary me-2" (click)="run('clone')">从当前新建并使用</button>
+                <button class="btn btn-secondary me-2" (click)="run('blank')">新建空白环境</button>
+                <button class="btn btn-secondary me-2" (click)="run('capture')">仅保存独立副本</button>
                 <button class="btn btn-secondary" (click)="run('load-one')">导入单个 .tabbyenc</button>
                 <details class="mt-3">
                     <summary>通过 HTTPS WebDAV 迁移整个库</summary>
@@ -67,14 +76,15 @@ function summary (entry: LibraryEntry) {
                 <hr>
                 <p *ngIf="!rows.length">库里还没有配置。</p>
                 <article *ngFor="let e of rows" class="mb-3 border rounded p-2">
-                    <strong>{{e.name}}</strong> · {{e.scope}} · {{e.date | date:'short'}}
+                    <strong>{{e.name}}</strong> <span class="badge bg-primary" *ngIf="owner === e.id">使用中</span> · {{e.scope}} · {{e.date | date:'short'}}
                     <div>{{e.source}} · {{e.profiles}} 个连接 · {{e.groups}} 个分组 · {{e.secrets}} 条 Vault 记录</div>
                     <small *ngIf="e.external">有 {{e.external}} 个 SSH 连接直接引用了外部私钥路径；文件内容不在快照里。</small>
                     <div class="mt-1">
-                        <button class="btn btn-sm btn-primary me-1" (click)="run('apply',e.id)">应用</button>
+                        <button *ngIf="e.scope === '整套配置'" class="btn btn-sm btn-primary me-1" [disabled]="owner === e.id" (click)="run('switch',e.id)">切换到此环境</button>
+                        <button *ngIf="e.scope === 'SSH'" class="btn btn-sm btn-primary me-1" (click)="run('apply',e.id)">合并 SSH 到当前环境</button>
                         <button class="btn btn-sm btn-secondary me-1" (click)="run('export-one',e.id)">导出单条</button>
                         <button class="btn btn-sm btn-secondary me-1" (click)="run('rename',e.id)">重命名</button>
-                        <button class="btn btn-sm btn-secondary" (click)="run('delete',e.id)">删除</button>
+                        <button class="btn btn-sm btn-secondary" [disabled]="owner === e.id" (click)="run('delete',e.id)">删除</button>
                     </div>
                 </article>
             </ng-container>
@@ -102,7 +112,11 @@ export class LibrarySettingsComponent implements OnDestroy {
 
     get opened (): boolean { return this.packet !== null }
 
-    constructor (private config: ConfigService, private platform: PlatformService, private profiles: ProfilesService, private electron: ElectronService) {}
+    get owner (): string | null { return this.config.activeEnvironmentId }
+    get activeName (): string { return this.owner ? this.rows.find(e => e.id === this.owner)?.name ?? '库中缺少当前条目' : '本机配置（未纳入管理）' }
+
+    constructor (private config: ConfigService, private platform: PlatformService, private profiles: ProfilesService,
+        private electron: ElectronService, private app: AppService, private host: HostAppService) {}
 
     private localPath () {
         const path = this.platform.getConfigPath()
@@ -165,6 +179,46 @@ export class LibrarySettingsComponent implements OnDestroy {
         this.show(data, library, secret)
     }
 
+    private switchingAllowed (restarting: boolean) {
+        this.active()
+        requireEncryptedLocal(this.config)
+        check(this.electron.BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && !w.getParentWindow()).length === 1,
+            '请先关闭其他 Tabby 窗口，以免它们继续向旧环境写入。')
+        check(!restarting || this.app.tabs.every(t => t instanceof SettingsTabComponent),
+            '切换需要重启 Tabby。请先结束传输并自行关闭设置以外的标签；不会替你断开连接。')
+    }
+
+    private async switchEnvironment (lib: Library, action: 'switch' | 'clone' | 'blank' | 'detach', id?: string) {
+        const owner = this.owner
+        const restart = action === 'switch' || action === 'blank'
+        this.switchingAllowed(restart)
+        const source = process.platform + ' / ' + this.platform.getAppVersion()
+        const target = action === 'switch' ? lib.entries.find(e => e.id === id) :
+            action === 'detach' ? null : newEntry(named(this.name), { scope: 'full', config: { version: 8 }, secrets: [] }, source)
+        check(action === 'detach' ? owner : target && target.id !== owner && target.snapshot.scope === 'full', '请选择其他整套环境。')
+        const orphan = owner && !lib.entries.some(e => e.id === owner)
+        await this.confirm(action === 'detach' ? '退出当前命名环境？' : '使用「' + target!.name + '」作为整套环境？',
+            (orphan && action === 'detach' ? '原库条目不存在，只解除绑定，本机配置不变。' :
+                '当前修改将保留；未命名的原配置在首次切换时也会存入库中。') +
+            (restart ? '目标可能包含启动命令。确认后将重启 Tabby 以应用所有设置。' : '不关闭现有会话。'))
+        await this.config.withEncryptedSnapshot(async current => {
+            this.switchingAllowed(restart)
+            if (action === 'detach') {
+                if (!orphan && checkpoint(lib, owner!, workingCopy(current))) { await this.write(lib, this.sessionPass) }
+                return current
+            }
+            const next = prepareSwitch(lib, owner, current, target!, action === 'switch' ? 'existing' : action, source)
+            // Write the outgoing working copy first. A failed config commit leaves
+            // its previous owner in place and never discards the saved recovery copy.
+            await this.write(lib, this.sessionPass)
+            this.switchingAllowed(restart)
+            return { config: next.config, secrets: next.secrets }
+        }, { expected: owner, next: target?.id ?? null })
+        this.name = ''
+        this.status = action === 'detach' ? '已退出管理，本机配置和库条目保留。' : '正在使用：' + target!.name
+        if (restart) { this.host.relaunch() }
+    }
+
     async run (action: Action, id?: string): Promise<void> {
         if (this.busy) { return }
         this.busy = true
@@ -185,12 +239,27 @@ export class LibrarySettingsComponent implements OnDestroy {
                 this.status = '配置库已打开。'
                 return
             }
-            const data = this.packet
+            let data = this.packet
             check(data, '请先打开配置库。')
             // Avoid exporting a stale cached revision from another window.
             const disk = await readLocalLibrary(this.localPath())
             check(disk?.equals(data), '配置库已更改，请锁定并重新打开。')
             this.active()
+            let lib = await openLibrary(data, this.sessionPass)
+            this.active()
+            if (action === 'switch' || action === 'clone' || action === 'blank' || action === 'detach') {
+                await this.switchEnvironment(lib, action, id)
+                return
+            }
+            // Never export the pre-edit archive of the active environment.
+            const owner = this.owner
+            if (owner && (action === 'checkpoint' || action === 'export-all' || action === 'upload' || (action === 'export-one' && id === owner))) {
+                await this.config.withEncryptedSnapshot(async current => {
+                    if (checkpoint(lib, owner, workingCopy(current))) { await this.write(lib, this.sessionPass) }
+                }, { expected: owner, next: owner })
+                data = this.packet!
+            }
+            if (action === 'checkpoint') { this.status = '当前整套环境已写回库。'; return }
             if (action === 'export-all') {
                 await this.saveAs(data, 'environments-backup.tabbylib', 'tabbylib')
                 this.status = '已导出整库加密副本。'
@@ -214,7 +283,6 @@ export class LibrarySettingsComponent implements OnDestroy {
                 check(old, '远端库文件不存在。')
                 remotePacket = old.data
             }
-            let lib = await openLibrary(data, this.sessionPass)
             this.active()
             if (action === 'capture') {
                 requireEncryptedLocal(this.config)
@@ -246,6 +314,7 @@ export class LibrarySettingsComponent implements OnDestroy {
                     this.status = '已导出兼容 .36 的加密快照。'
                     return
                 } else if (action === 'delete') {
+                    check(entry.id !== this.owner, '不能删除正在使用的环境；请先切换或退出环境管理。')
                     await this.confirm('删除「' + entry.name + '」？', '仅从本机库删除，不影响已应用的配置；建议先导出副本。')
                     lib.entries = lib.entries.filter(e => e !== entry)
                 } else { entry.name = named(this.name) }
