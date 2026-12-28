@@ -19,7 +19,9 @@ export class DockMenuService {
     }
 
     async update (): Promise<void> {
+        const owner = this.configService.activeEnvironmentId
         let profiles = await this.profilesService.getProfiles()
+        if (owner !== this.configService.activeEnvironmentId) { return }
         profiles = profiles.filter(x => x.id && !this.configService.store.profileBlacklist.includes(x.id))
         const recentProfiles = this.profilesService.getRecentProfiles().filter(x => x.id && !this.configService.store.profileBlacklist.includes(x.id))
 
@@ -56,7 +58,9 @@ export class DockMenuService {
                     ...[...recentProfiles, ...profiles].map(profile => ({
                         label: profile.name,
                         click: () => this.zone.run(async () => {
-                            this.profilesService.openNewTabForProfile(profile)
+                            if (owner !== this.configService.activeEnvironmentId) { return }
+                            const current = profile.isBuiltin ? profile : this.profilesService.resolveSavedRecent(profile.id, owner)
+                            if (current) { this.profilesService.openNewTabForProfile(current) }
                         }),
                     })),
                     {

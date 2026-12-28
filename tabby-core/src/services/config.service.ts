@@ -259,8 +259,19 @@ export class ConfigService {
         })
     }
 
+    // Compare the actual durable Vault, not pending edits in a settings form.
+    async compareSavedEnvironment (owner: string, expected: Vault, allowUnlock: boolean): Promise<'same'|'different'|'unknown'> {
+        if (owner !== this.activeEnvironmentId || (!allowUnlock && !this.vault.isOpen())) { return 'unknown' }
+        const wrapper = yaml.load(await this.platform.loadConfig()) as any
+        if (wrapper?.encrypted !== true || !wrapper.vault) { return 'unknown' }
+        const saved = await this.vault.decrypt(wrapper.vault)
+        if (saved.config?.managedEnvironmentId !== owner || owner !== this.activeEnvironmentId) { return 'unknown' }
+        for (const key of ['vault', 'configSync', 'encrypted', 'managedEnvironmentId', 'managedTabRecovery']) { delete saved.config[key] }
+        return deepEqual(saved.config, expected.config, { strict: true }) && deepEqual(saved.secrets, expected.secrets, { strict: true }) ? 'same' : 'different'
+    }
+
     async withEncryptedSnapshot (operation: (snapshot: Vault) => Promise<Vault | void>,
-        binding?: { expected: string | null, next: string | null }): Promise<void> {
+        binding?: { expected: string | null, next: string | null, beforeCommit?: () => void }): Promise<void> {
         await this.queueWrite(async () => {
             await lastValueFrom(this.ready$)
             const original = this.vault.store
@@ -301,6 +312,7 @@ export class ConfigService {
             const wrapper = { encrypted: true, vault: encrypted, configSync: this._store.configSync }
             const next = { ...localConfig, ...wrapper }
             const proxy = new ConfigProxy(next, this.defaults)
+            binding?.beforeCommit?.()
             await this.platform.saveConfig(yaml.dump(wrapper))
             this._store = next
             this.store = proxy

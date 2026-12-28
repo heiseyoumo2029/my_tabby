@@ -35,6 +35,7 @@ hotkeys:
   group-selectors:
     __nonStructural: true
 profiles: []
+recentProfileIds: []
 groups: []
 profileDefaults:
   __nonStructural: true

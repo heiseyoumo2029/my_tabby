@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
-import { AppService, MenuItemOptions, NotificationsService, PlatformService, SplitTabComponent, TranslateService, HostAppService, Platform } from 'tabby-core'
+import { FileTransfer, AppService, MenuItemOptions, NotificationsService, PlatformService, SplitTabComponent, TranslateService, HostAppService, Platform } from 'tabby-core'
 import { posix as path } from 'path'
 import { SFTPSession, SFTPFile } from './session/sftp'
 import { SFTPContextMenuItemProvider } from './api'
@@ -122,7 +122,7 @@ export class CommonSFTPContextMenu extends SFTPContextMenuItemProvider {
             const transfer = new TabFileTransfer(item)
             this.platform.registerFileTransfer(transfer)
             try {
-                await transfer.run(panel.sftp, destination, destinationPath)
+                await FileTransfer.during(transfer, item.name, () => transfer.run(panel.sftp, destination, destinationPath))
                 this.notifications.notice(this.translate.instant('File transfer completed'))
             } catch (error) {
                 if (!transfer.isCancelled()) {

@@ -188,17 +188,16 @@ export class ProfilesService {
     }
 
     async launchProfile (profile: PartialProfile<Profile>): Promise<void> {
+        const owner = this.config.activeEnvironmentId
         await this.openNewTabForProfile(profile)
-
-        let recentProfiles: PartialProfile<Profile>[] = JSON.parse(window.localStorage['recentProfiles'] ?? '[]')
-        if (this.config.store.terminal.showRecentProfiles > 0) {
-            recentProfiles = recentProfiles.filter(x => x.group !== profile.group || x.name !== profile.name)
-            recentProfiles.unshift(profile)
-            recentProfiles = recentProfiles.slice(0, this.config.store.terminal.showRecentProfiles)
-        } else {
-            recentProfiles = []
+        if (owner !== this.config.activeEnvironmentId) { return }
+        const ids = this.getRecentProfiles().map(p => p.id!)
+        // Only saved profiles have a durable identity. Never store options, even
+        // for ad-hoc profiles with inline credentials.
+        if (this.resolveSavedRecent(profile.id, owner)) {
+            this.config.store.recentProfileIds = [profile.id, ...ids.filter(x => x !== profile.id)].slice(0, this.recentLimit)
+            await this.config.save()
         }
-        window.localStorage['recentProfiles'] = JSON.stringify(recentProfiles)
     }
 
     static getProfileHotkeyName (profile: PartialProfile<Profile>): string {
@@ -254,6 +253,7 @@ export class ProfilesService {
 
         return new Promise<PartialProfile<Profile>|null>(async (resolve, reject) => {
             try {
+                const owner = this.config.activeEnvironmentId
                 const recentProfiles = this.getRecentProfiles()
 
                 let options: SelectorOption<void>[] = recentProfiles.map((p, i) => ({
@@ -263,10 +263,7 @@ export class ProfilesService {
                     color: p.color ?? undefined,
                     weight: i - (recentProfiles.length + 1),
                     callback: async () => {
-                        if (p.id) {
-                            p = (await this.getProfiles()).find(x => x.id === p.id) ?? p
-                        }
-                        resolve(p)
+                        resolve(this.resolveSavedRecent(p.id, owner))
                     },
                 }))
                 if (recentProfiles.length) {
@@ -276,8 +273,10 @@ export class ProfilesService {
                         icon: 'fas fa-eraser',
                         weight: -1,
                         callback: async () => {
-                            window.localStorage.removeItem('recentProfiles')
-                            this.config.save()
+                            if (owner === this.config.activeEnvironmentId) {
+                                this.config.store.recentProfileIds = []
+                                await this.config.save()
+                            }
                             resolve(null)
                         },
                     })
@@ -344,10 +343,20 @@ export class ProfilesService {
         })
     }
 
+    private get recentLimit (): number {
+        return Math.max(0, Math.min(100, Math.floor(Number(this.config.store.terminal.showRecentProfiles) || 0)))
+    }
+
+    resolveSavedRecent (id: string | undefined, owner: string | null): PartialProfile<Profile> | null {
+        if (!id || owner !== this.config.activeEnvironmentId) { return null }
+        return this.config.store.profiles.find(p => p.id === id) ?? null
+    }
+
     getRecentProfiles (): PartialProfile<Profile>[] {
-        let recentProfiles: PartialProfile<Profile>[] = JSON.parse(window.localStorage['recentProfiles'] ?? '[]')
-        recentProfiles = recentProfiles.slice(0, this.config.store.terminal.showRecentProfiles)
-        return recentProfiles
+        const ids: unknown = this.config.store.recentProfileIds
+        if (!Array.isArray(ids)) { return [] }
+        const stored = new Map<string, PartialProfile<Profile>>(this.config.store.profiles.map(p => [p.id, p]))
+        return [...new Set(ids)].map(id => stored.get(id)).filter((p): p is PartialProfile<Profile> => !!p).slice(0, this.recentLimit)
     }
 
     async quickConnect (query: string): Promise<PartialProfile<Profile>|null> {

@@ -26,6 +26,15 @@ export interface MessageBoxResult {
 }
 
 export abstract class FileTransfer {
+    // Count operations, not bytes: an upload at 100% may still be finalizing a remote rename.
+    private static inFlight = new Map<object, string>()
+    static async during<T> (item: object, name: string, operation: () => Promise<T>): Promise<T> {
+        FileTransfer.inFlight.set(item, name)
+        try { return await operation() } finally { FileTransfer.inFlight.delete(item) }
+    }
+
+    static activeOperations (): Map<object, string> { return new Map(FileTransfer.inFlight) }
+
     abstract getName (): string
     abstract getSize (): number
     abstract close (): void
@@ -170,8 +179,23 @@ export abstract class PlatformService {
     protected displayMetricsChanged = new Subject<void>()
     protected themeChanged = new Subject<PlatformTheme>()
 
+    private registrations = 0
+    private pending = new Set<FileTransfer>()
+    readonly viewTransfers$ = new Subject<void>()
+
+    pendingTransferNames (): string[] {
+        const active = FileTransfer.activeOperations()
+        for (const t of this.pending) {
+            if (t.isComplete() || t.isCancelled()) { this.pending.delete(t) }
+            else { active.set(t, t.getName()) }
+        }
+        return [...active.values()]
+    }
+
     /** Register a transfer created by a plugin with the shared transfers UI. */
     registerFileTransfer (transfer: FileTransfer): void {
+        if (++this.registrations % 128 === 0) { this.pendingTransferNames() }
+        this.pending.add(transfer)
         this.fileTransferStarted.next(transfer)
     }
 
@@ -204,7 +228,7 @@ export abstract class PlatformService {
                 if (item.isFile) {
                     item.file((file: File) => {
                         const transfer = new HTMLFileUpload(file)
-                        this.fileTransferStarted.next(transfer)
+                        this.registerFileTransfer(transfer)
                         root.pushChildren(transfer)
                         resolve()
                     })

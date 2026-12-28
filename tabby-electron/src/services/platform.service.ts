@@ -70,7 +70,7 @@ export class ElectronPlatformService extends PlatformService {
                 const file = new ElectronFileUpload(path.join(dir, item.name), this.electron)
                 root.pushChildren(file)
                 await wrapPromise(this.zone, file.open())
-                this.fileTransferStarted.next(file)
+                this.registerFileTransfer(file)
             }
         }
         return root
@@ -286,7 +286,7 @@ export class ElectronPlatformService extends PlatformService {
         return Promise.all(paths.map(async p => {
             const transfer = new ElectronFileUpload(p, this.electron)
             await wrapPromise(this.zone, transfer.open())
-            this.fileTransferStarted.next(transfer)
+            this.registerFileTransfer(transfer)
             return transfer
         }))
     }
@@ -328,7 +328,7 @@ export class ElectronPlatformService extends PlatformService {
         }
         const transfer = new ElectronFileDownload(filePath, mode, size, this.electron)
         await wrapPromise(this.zone, transfer.open())
-        this.fileTransferStarted.next(transfer)
+        this.registerFileTransfer(transfer)
         return transfer
     }
 
@@ -347,12 +347,12 @@ export class ElectronPlatformService extends PlatformService {
 
         const transfer = new ElectronDirectoryDownload(downloadPath, name, estimatedSize ?? 0, this.electron, this.zone)
         await wrapPromise(this.zone, transfer.open())
-        this.fileTransferStarted.next(transfer)
+        this.registerFileTransfer(transfer)
         return transfer
     }
 
     _registerFileTransfer (transfer: FileTransfer): void {
-        this.fileTransferStarted.next(transfer)
+        this.registerFileTransfer(transfer)
     }
 
     setErrorHandler (handler: (_: any) => void): void {

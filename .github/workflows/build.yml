@@ -2,11 +2,12 @@ name: Build Windows and macOS release
 
 on:
   push:
+    branches: ['preview/environment-operations']
     tags:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   encrypted-backup:
@@ -21,7 +22,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/dav" --no-save --no-package-lock typescript@5.2.2 rxjs@7.8.1 js-yaml@4.1.1
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=test' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$DAV_TEST_KEY" -out "$DAV_TEST_CERT"
-          NODE_EXTRA_CA_CERTS="$DAV_TEST_CERT" NODE_PATH="$RUNNER_TEMP/dav/node_modules" node --test tabby-electron/test/encryptedBackup.cjs
+          NODE_EXTRA_CA_CERTS="$DAV_TEST_CERT" NODE_PATH="$RUNNER_TEMP/dav/node_modules" node --test tabby-electron/test/encryptedBackup.cjs tabby-electron/test/previewOperations.cjs
         env:
           DAV_TEST_KEY: ${{ runner.temp }}/dav.key
           DAV_TEST_CERT: ${{ runner.temp }}/dav.crt
@@ -108,6 +109,7 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/ime/node_modules" node tabby-terminal/test/fastComposition.browser.cjs
 
   macos:
+    if: startsWith(github.ref, 'refs/tags/')
     name: macOS (${{ matrix.arch }})
     runs-on: macos-15
     strategy:
@@ -270,6 +272,29 @@ jobs:
             $zip.Dispose()
           }
 
+      - name: Isolate portable preview data from the installed version
+        if: github.ref == 'refs/heads/preview/environment-operations'
+        shell: pwsh
+        run: |
+          $zip = (Get-Item dist/*-portable-*.zip).FullName
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::Open($zip, 'Update')
+          try {
+            $exe = $archive.Entries | Where-Object { $_.Name -eq 'Tabby.exe' } | Select-Object -First 1
+            if (!$exe) { throw 'Portable executable missing' }
+            $prefix = $exe.FullName.Substring(0, $exe.FullName.Length - $exe.Name.Length)
+            $archive.CreateEntry($prefix + 'data/') | Out-Null
+            $script = $archive.CreateEntry($prefix + 'Start-Preview.cmd')
+            $writer = [IO.StreamWriter]::new($script.Open(), [Text.Encoding]::ASCII)
+            try {
+              $writer.WriteLine('@echo off')
+              $writer.WriteLine('setlocal')
+              $writer.WriteLine('if not exist "%~dp0data" mkdir "%~dp0data" || exit /b 1')
+              $writer.WriteLine('set "TABBY_CONFIG_DIRECTORY=%~dp0data"')
+              $writer.WriteLine('start "" "%~dp0Tabby.exe"')
+            } finally { $writer.Dispose() }
+          } finally { $archive.Dispose() }
+
       - name: Verify the packaged application reaches the main window
         if: matrix.arch == 'x64'
         shell: pwsh
@@ -278,7 +303,17 @@ jobs:
           $zip = (Get-Item dist/*-portable-x64.zip).FullName
           ./scripts/check-windows-package.ps1 -ZipPath $zip -CheckMarkdown
 
+      - name: Upload isolated portable preview
+        if: github.ref == 'refs/heads/preview/environment-operations'
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-Windows-${{ matrix.arch }}
+          path: dist/*-portable-*.zip
+          retention-days: 14
+          if-no-files-found: error
+
       - name: Upload Windows packages
+        if: startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@v4
         with:
           name: Windows-${{ matrix.arch }}
@@ -288,6 +323,9 @@ jobs:
           if-no-files-found: error
 
   release:
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
     name: Publish Windows release packages
     runs-on: ubuntu-24.04
     needs:
@@ -320,6 +358,9 @@ jobs:
           fi
 
   release-macos:
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
     name: Attach macOS release packages
     runs-on: ubuntu-24.04
     needs:

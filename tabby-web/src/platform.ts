@@ -110,7 +110,7 @@ export class WebPlatformService extends PlatformService {
 
     async startDownload (name: string, mode: number, size: number): Promise<FileDownload|null> {
         const transfer = new HTMLFileDownload(name, mode, size)
-        this.fileTransferStarted.next(transfer)
+        this.registerFileTransfer(transfer)
         return transfer
     }
 
@@ -127,7 +127,7 @@ export class WebPlatformService extends PlatformService {
                 for (let i = 0; i < (fileList.length ?? 0); i++) {
                     const file = fileList[i]
                     const transfer = new HTMLFileUpload(file)
-                    this.fileTransferStarted.next(transfer)
+                    this.registerFileTransfer(transfer)
                     transfers.push(transfer)
                     if (!options?.multiple) {
                         break

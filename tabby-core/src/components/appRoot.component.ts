@@ -169,6 +169,7 @@ export class AppRootComponent {
             this.app.emitTabDragEnded()
         })
 
+        platform.viewTransfers$.subscribe(() => this.activeTransfersDropdown?.open())
         platform.fileTransferStarted$.subscribe(transfer => {
             this.activeTransfers.push(transfer)
             this.activeTransfersDropdown.open()

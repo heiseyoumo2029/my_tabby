@@ -2,7 +2,7 @@
 import { Subject, Observable } from 'rxjs'
 import { posix as posixPath } from 'path'
 import { Injector } from '@angular/core'
-import { FileDownload, FileUpload, Logger, LogService } from 'tabby-core'
+import { FileTransfer, FileDownload, FileUpload, Logger, LogService } from 'tabby-core'
 import * as russh from 'russh'
 
 export interface SFTPFile {
@@ -111,6 +111,10 @@ export class SFTPSession {
     }
 
     async upload (path: string, transfer: FileUpload): Promise<void> {
+        return FileTransfer.during(transfer, posixPath.basename(path), () => this.uploadContents(path, transfer))
+    }
+
+    private async uploadContents (path: string, transfer: FileUpload): Promise<void> {
         this.logger.info('Uploading into', path)
         const tempPath = path + '.tabby-upload'
         try {
@@ -128,12 +132,16 @@ export class SFTPSession {
             transfer.close()
         } catch (e) {
             transfer.cancel()
-            this.unlink(tempPath).catch(() => null)
+            await this.unlink(tempPath).catch(() => null)
             throw e
         }
     }
 
     async uploadBuffer (path: string, data: Uint8Array): Promise<void> {
+        return FileTransfer.during({}, posixPath.basename(path), () => this.uploadBufferContents(path, data))
+    }
+
+    private async uploadBufferContents (path: string, data: Uint8Array): Promise<void> {
         this.logger.info('Uploading clipboard data into', path)
         const tempPath = path + '.tabby-upload'
         let handle: SFTPFileHandle|null = null
@@ -146,12 +154,16 @@ export class SFTPSession {
             await this.rename(tempPath, path)
         } catch (e) {
             await handle?.close().catch(() => null)
-            this.unlink(tempPath).catch(() => null)
+            await this.unlink(tempPath).catch(() => null)
             throw e
         }
     }
 
     async download (path: string, transfer: FileDownload, cancelled: () => boolean = () => false): Promise<void> {
+        return FileTransfer.during(transfer, posixPath.basename(path), () => this.downloadContents(path, transfer, cancelled))
+    }
+
+    private async downloadContents (path: string, transfer: FileDownload, cancelled: () => boolean = () => false): Promise<void> {
         this.logger.info('Downloading', path)
         let handle: SFTPFileHandle|null = null
         try {

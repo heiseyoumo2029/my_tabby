@@ -182,6 +182,8 @@ test('actual ConfigService restore re-encrypts under destination Vault; errors l
     const recovery = '[{"test":"work-runtime-only"}]'
     await config.saveManagedTabRecovery(first, recovery)
     await config.save()
+    assert.equal(await config.compareSavedEnvironment(first, fixture(), true), 'same')
+    assert.equal(await config.compareSavedEnvironment(first, { config: {}, secrets: [] }, true), 'different')
     assert(!disk.includes('work-runtime-only'))
     assert(!disk.includes(first))
     await config.load()
@@ -287,10 +289,14 @@ test('library UI tracks Work/Personal, newest edits, restart, rollback, safe swi
     let current = fixture(), change = false
     let restartCount = 0, refuseConfig = false
     const app = { tabs: [] }
-    const cfg = { activeEnvironmentId: null, store: { encrypted: true, vault: {} }, withEncryptedSnapshot: async (fn, binding) => {
+    global.window = { localStorage: {} }
+    const pending = []
+    fs.writeFileSync(path.join(folder, 'config.yaml'), 'synthetic')
+    const cfg = { changed$: require('rxjs').NEVER, compareSavedEnvironment: async () => 'different', activeEnvironmentId: null, store: { encrypted: true, vault: {} }, withEncryptedSnapshot: async (fn, binding) => {
         if (binding) { assert.equal(cfg.activeEnvironmentId, binding.expected) }
         const next = await fn(structuredClone(current))
         if (next) {
+            binding?.beforeCommit?.()
             if (refuseConfig) { throw Error('fault') }
             current = next; change = true
             if (binding) { cfg.activeEnvironmentId = binding.next }
@@ -303,7 +309,7 @@ test('library UI tracks Work/Personal, newest edits, restart, rollback, safe swi
         dialog: { showMessageBox: async () => ({ response: 1 }),
             showSaveDialog: async () => ({ canceled: cancelBackup, filePath: file }) },
     }
-    const create = () => new defs.LibrarySettingsComponent(cfg, { getConfigPath: () => path.join(folder, 'config.yaml'), getAppVersion: () => 'test' }, {}, electron, app, { relaunch: () => { restartCount++ } })
+    const create = () => new defs.LibrarySettingsComponent(cfg, { pendingTransferNames: () => pending, getConfigPath: () => path.join(folder, 'config.yaml'), getAppVersion: () => 'test' }, {}, electron, app, { relaunch: () => { restartCount++ } })
     let ui = create()
     try {
         ui.pass = ui.repeat = pass; await ui.run('create')
@@ -330,9 +336,15 @@ test('library UI tracks Work/Personal, newest edits, restart, rollback, safe swi
         current.config.hotkeys = { shortcut: 'work-only' }
         current.secrets[0].value = 'work-vault-change'
         const modifiedWork = structuredClone(current)
-        app.tabs.push({})
+        pending.push('fixture.transfer')
         ui.name = 'Personal'; await ui.run('blank')
         assert.equal(cfg.activeEnvironmentId, work); assert.equal(restartCount, 0)
+        assert.match(ui.checklist, /fixture.transfer/); assert.equal(ui.offerTransfers, true)
+        pending.pop()
+        app.tabs.push({ title: 'fixture tab' })
+        ui.name = 'Personal'; await ui.run('blank')
+        assert.equal(cfg.activeEnvironmentId, work); assert.equal(restartCount, 0)
+        assert.match(ui.checklist, /fixture tab/)
         app.tabs.pop()
         await ui.run('blank')
         const personal = cfg.activeEnvironmentId

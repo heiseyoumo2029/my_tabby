@@ -3,6 +3,7 @@ import { Injectable } from '@angular/core'
 import { TranslateService } from '@ngx-translate/core'
 
 import { HostAppService, Platform } from './api/hostApp'
+import { ConfigService } from './services/config.service'
 import { ProfilesService } from './services/profiles.service'
 import { CommandProvider, Command, CommandLocation } from './api/commands'
 
@@ -10,6 +11,7 @@ import { CommandProvider, Command, CommandLocation } from './api/commands'
 @Injectable({ providedIn: 'root' })
 export class CoreCommandProvider extends CommandProvider {
     constructor (
+        private config: ConfigService,
         private hostApp: HostAppService,
         private profilesService: ProfilesService,
         private translate: TranslateService,
@@ -25,6 +27,7 @@ export class CoreCommandProvider extends CommandProvider {
     }
 
     async provide (): Promise<Command[]> {
+        const owner = this.config.activeEnvironmentId
         return [
             {
                 id: 'core:profile-selector',
@@ -41,8 +44,8 @@ export class CoreCommandProvider extends CommandProvider {
                 locations: [CommandLocation.StartPage],
                 icon: require('./icons/history.svg'),
                 run: async () => {
-                    const p = (await this.profilesService.getProfiles()).find(x => x.id === profile.id) ?? profile
-                    this.profilesService.launchProfile(p)
+                    const p = this.profilesService.resolveSavedRecent(profile.id, owner)
+                    if (p) { await this.profilesService.launchProfile(p) }
                 },
             })),
         ]
