@@ -20,8 +20,9 @@ export function replaceCondition (old: DavFile | null): Condition {
 }
 
 export async function dav (address: string, user: string, password: string, signal: AbortSignal,
-    put?: { data: Buffer, condition: Condition }): Promise<DavFile | null> {
+    put?: { data: Buffer, condition: Condition }, limit = maxPacket): Promise<DavFile | null> {
     const url = endpoint(address)
+    check(!put || put.data.length <= limit, '上传文件过大。')
     check(!user.includes(':') && Boolean(user) === Boolean(password), '请同时填写 WebDAV 用户名和应用密码，或将两项留空。')
     return new Promise((resolve, reject) => {
         const req = https.request(url, {
@@ -43,7 +44,7 @@ export async function dav (address: string, user: string, password: string, sign
             res.on('error', () => reject(new BackupError('WebDAV 响应中断。')))
             res.on('data', (chunk: Buffer) => {
                 size += chunk.length
-                if (size > maxPacket) { reject(new BackupError('远端文件过大。')); res.destroy(); return }
+                if (size > limit) { reject(new BackupError('远端文件过大。')); res.destroy(); return }
                 if (!put) { chunks.push(chunk) }
             })
             res.on('end', () => resolve({ data: Buffer.concat(chunks), etag: res.headers.etag }))

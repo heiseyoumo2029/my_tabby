@@ -2,6 +2,7 @@ import { NgModule } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { SettingsTabProvider } from 'tabby-settings'
+import { LibrarySettingsComponent, LibrarySettingsProvider } from './backup/library.component'
 import { BackupSettingsComponent, BackupSettingsProvider } from './backup/settings.component'
 import { PlatformService, LogService, UpdaterService, DockingService, HostAppService, ThemesService, Platform, AppService, ConfigService, WIN_BUILD_FLUENT_BG_SUPPORTED, isWindowsBuild, HostWindowService, HotkeyProvider, ConfigProvider, FileProvider } from 'tabby-core'
 import { TerminalColorSchemeProvider, TerminalContextMenuItemProvider, TerminalDecorator } from 'tabby-terminal'
@@ -46,8 +47,9 @@ import { VSDevToolsProvider } from './shells/vs'
 
 @NgModule({
     imports: [CommonModule, FormsModule],
-    declarations: [BackupSettingsComponent],
+    declarations: [BackupSettingsComponent, LibrarySettingsComponent],
     providers: [
+        { provide: SettingsTabProvider, useClass: LibrarySettingsProvider, multi: true },
         { provide: SettingsTabProvider, useClass: BackupSettingsProvider, multi: true },
         { provide: TerminalColorSchemeProvider, useClass: HyperColorSchemes, multi: true },
         { provide: PlatformService, useExisting: ElectronPlatformService },

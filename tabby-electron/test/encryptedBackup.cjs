@@ -113,6 +113,13 @@ test('HTTPS WebDAV fixture: conditional PUT, GET, TLS, redirects and credential 
         await dav(url + '/a', ...args, { data: a, condition: replaceCondition(got) })
         await assert.rejects(dav(url + '/redirect', ...args))
         await assert.rejects(dav(url.replace('127.0.0.1', 'localhost') + '/a', ...args))
+        const { newEntry, packLibrary, openLibrary } = require('../src/backup/library.ts')
+        const { maxLibraryPacket } = require('../src/backup/envelope.ts')
+        const library = { version: 1, entries: [newEntry('test', { ...fixture(), scope: 'full' }, 'synthetic')] }
+        const packet = await packLibrary(library, pass)
+        await dav(url + '/a', ...args, { data: packet, condition: replaceCondition(got) }, maxLibraryPacket)
+        const copy = await dav(url + '/a', ...args, undefined, maxLibraryPacket)
+        assert.deepEqual(await openLibrary(copy.data, pass), library)
         assert.equal(redirects, 0)
     } finally { await new Promise(r => server.close(r)) }
 })
@@ -169,4 +176,110 @@ test('actual ConfigService restore re-encrypts under destination Vault; errors l
     await config.load()
     assert.equal(config.store.profiles[0].options.password, 'fixture-password')
     assert.equal(config.store.configSync.token, 'local-only')
+})
+
+test('named configuration library travels between independent vaults without flattening plugin settings or credentials', async () => {
+    const { openLibrary, packLibrary, newEntry, mergeLibraries, named, validateLibrary } = require('../src/backup/library.ts')
+    const full = { ...fixture(), scope: 'full' }
+    full.config.appearance = { theme: 'portable-test-theme' }
+    full.config.hotkeys = { 'user-command': ['Ctrl-9'] }
+    full.config['third-party-plugin'] = { nested: { list: [true, 'keep me'] } }
+    const a = newEntry('工作环境', full, 'win32 / fixture')
+    const b = newEntry('SSH 子集', sshSnapshot(full, true, effective), '从独立快照导入')
+    const lib = { version: 1, entries: [a, b] }
+    const data = await packLibrary(lib, pass)
+    assert(!data.includes('工作环境')); assert(!data.includes('fixture-password'))
+    assert.deepEqual(await openLibrary(data, pass), lib)
+    await assert.rejects(openLibrary(data, pass + 'wrong'))
+    const damaged = Buffer.from(data); damaged[damaged.length - 1] ^= 1
+    await assert.rejects(openLibrary(damaged, pass))
+    await assert.rejects(unseal(data, pass))
+    await assert.rejects(openLibrary(await seal(full, pass), pass))
+    assert.throws(() => validateLibrary({ ...lib, version: 2 }))
+    assert.throws(() => validateLibrary({ version: 1, entries: [a, a] }))
+    assert.throws(() => named('\n '))
+    const local = { version: 1, entries: [newEntry('原有', full, 'linux / fixture')] }
+    const merged = mergeLibraries(local, await openLibrary(data, pass))
+    assert.equal(local.entries.length, 1); assert.equal(merged.entries.length, 3)
+    assert.deepEqual(mergeLibraries(merged, lib), merged)
+    assert.throws(() => mergeLibraries(merged, { version: 1, entries: [{ ...a, name: 'changed' }] }))
+    const newPass = 'independent destination library pass'
+    const migrated = await packLibrary(merged, newPass)
+    const restored = (await openLibrary(migrated, newPass)).entries[1].snapshot
+    assert.deepEqual(inspect(await unseal(await seal(restored, newPass), newPass), 'full'), full)
+    await assert.rejects(openLibrary(migrated, pass))
+})
+
+test('library persistence is exclusive, atomic across competing writers, and independent of config.yaml', async () => {
+    const { commitLibrary, readLocalLibrary, packLibrary } = require('../src/backup/library.ts')
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabby-lib-'))
+    try {
+        const cfg = path.join(dir, 'config.yaml')
+        fs.writeFileSync(cfg, 'unchanged')
+        const file = path.join(dir, 'environments.tabbylib')
+        const empty = { version: 1, entries: [] }
+        const old = await packLibrary(empty, pass)
+        assert.equal(await readLocalLibrary(file), null)
+        await commitLibrary(file, null, old)
+        await assert.rejects(commitLibrary(file, null, old))
+        const [first, second] = await Promise.all([packLibrary(empty, pass), packLibrary(empty, pass)])
+        const results = await Promise.allSettled([commitLibrary(file, old, first), commitLibrary(file, old, second)])
+        assert.equal(results.filter(r => r.status === 'fulfilled').length, 1)
+        await assert.rejects(commitLibrary(file, old, old))
+        const final = await readLocalLibrary(file)
+        assert(final.equals(first) || final.equals(second))
+        const copy = path.join(dir, 'new.tabbylib')
+        await writeNewPacket(copy, final, '.tabbylib')
+        await assert.rejects(writeNewPacket(copy, old, '.tabbylib'))
+        assert.deepEqual(await readPacket(copy), final)
+        assert.deepEqual(fs.readdirSync(dir).sort(), ['config.yaml', 'environments.tabbylib', 'new.tabbylib'])
+        assert.equal(fs.readFileSync(cfg, 'utf8'), 'unchanged')
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('library settings capture, restart, rename, restore cancellation and rollback copy', async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'library-ui-'))
+    const js = ts.transpileModule(fs.readFileSync('tabby-electron/src/backup/library.component.ts', 'utf8'), {
+        compilerOptions: { experimentalDecorators: true, target: ts.ScriptTarget.ES2021, module: ts.ModuleKind.CommonJS },
+    }).outputText
+    const defs = {}
+    Function('exports', 'require', js)(defs, name => {
+        if (name === '@angular/core') { return { Component: () => () => {}, Injectable: () => () => {} } }
+        if (name === 'tabby-settings') { return { SettingsTabProvider: class {} } }
+        if (name.startsWith('./')) { return require('../src/backup/' + name.slice(2) + '.ts') }
+        return require(name)
+    })
+    let current = fixture(), change = false
+    const cfg = { store: { encrypted: true, vault: {} }, withEncryptedSnapshot: async fn => {
+        const next = await fn(structuredClone(current)); if (next) { current = next; change = true }
+    } }
+    const file = path.join(folder, 'rollback.tabbyenc')
+    let cancelBackup = true
+    const electron = {
+        BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, getParentWindow: () => null }] },
+        dialog: { showMessageBox: async () => ({ response: 1 }),
+            showSaveDialog: async () => ({ canceled: cancelBackup, filePath: file }) },
+    }
+    const create = () => new defs.LibrarySettingsComponent(cfg, { getConfigPath: () => path.join(folder, 'config.yaml'), getAppVersion: () => 'test' }, {}, electron)
+    let ui = create()
+    try {
+        ui.pass = ui.repeat = pass; await ui.run('create')
+        ui.name = 'Office'; await ui.run('capture')
+        assert.equal(ui.rows.length, 1, ui.status)
+        const id = ui.rows[0].id
+        ui.ngOnDestroy(); ui = create(); ui.pass = pass; await ui.run('unlock')
+        assert.equal(ui.rows[0].id, id)
+        ui.name = 'Work'; await ui.run('rename', id)
+        assert.equal(ui.rows[0].name, 'Work')
+        current = { config: { version: 8, profiles: [] }, secrets: [] }
+        const baseline = structuredClone(current)
+        await ui.run('apply', id)
+        assert.equal(change, false); assert.deepEqual(current, baseline)
+        cancelBackup = false
+        await ui.run('apply', id)
+        assert.equal(change, true, ui.status); assert.deepEqual(current, fixture())
+        assert.deepEqual(await unseal(await readPacket(file), pass), { ...baseline, scope: 'full' })
+        await ui.run('delete', id); assert.equal(ui.rows.length, 0)
+        ui.lock(); assert.equal(ui.opened, false)
+    } finally { ui.ngOnDestroy(); fs.rmSync(folder, { recursive: true, force: true }) }
 })

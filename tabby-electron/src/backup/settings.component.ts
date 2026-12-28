@@ -1,10 +1,11 @@
 import { Component, Injectable, OnDestroy } from '@angular/core'
-import { ConfigService, ProfilesService, Vault } from 'tabby-core'
+import { ConfigService, ProfilesService } from 'tabby-core'
 import { SettingsTabProvider } from 'tabby-settings'
 import { ElectronService } from '../services/electron.service'
 import { BackupError, check, seal, unseal } from './envelope'
 import { readPacket, writeNewPacket } from './files'
-import { inspect, mergeSSH, Scope, sshSnapshot } from './snapshot'
+import { inspect, Scope, sshSnapshot } from './snapshot'
+import { applySnapshot, requireEncryptedLocal } from './restore'
 import { dav, replaceCondition } from './webdav'
 
 type Action = 'upload' | 'download' | 'export' | 'import'
@@ -122,8 +123,7 @@ export class BackupSettingsComponent implements OnDestroy {
         this.busy = true
         this.status = '处理中…'
         try {
-            check(this.config.store.encrypted === true && this.config.store.vault && !this.config.store.configSync?.auto,
-                '请先启用 Vault → 加密配置，并关闭 Tabby Web 自动同步。')
+            requireEncryptedLocal(this.config)
             check(this.pass.length >= 16 && this.pass.length <= 1024, '独立加密口令需要 16–1024 个字符。')
             if (action === 'upload' || action === 'download') {
                 check(this.pass !== this.password, '不能把加密口令用作 WebDAV 密码。')
@@ -141,26 +141,9 @@ export class BackupSettingsComponent implements OnDestroy {
                 await this.send(packet!, action)
                 this.status = '已保存加密快照。'
             } else {
-                check(this.electron.BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && !w.getParentWindow()).length === 1,
-                    '请先关闭其他 Tabby 窗口（不必关闭标签），以免不同窗口同时改写配置。')
                 const s = inspect(await unseal(await this.receive(action), this.pass), this.scope)
-                const full = s.scope === 'full'
-                await this.confirm(full ? '切换整套配置并替换当前 Vault？' : '合并 SSH 连接和凭据？',
-                    '快照含 ' + (s.config.profiles?.length ?? 0) + ' 个连接和 ' + s.secrets.length + ' 条 Vault 记录。' +
-                    (full ? '只继续导入本人信任的配置；其中可能包含启动命令。下一步须先将当前环境另存为加密快照，使用本次输入的加密口令。' :
-                        '同一连接的名称和基础参数会更新，其他连接保留。快照也可能包含连接内保存的密码。'))
-                await this.config.withEncryptedSnapshot(async current => {
-                    let next: Vault
-                    if (full) {
-                        await this.saveNew(await seal(inspect({ ...current, scope: 'full' }, 'full'), this.pass), 'before-switch-' + Date.now() + '.tabbyenc')
-                        next = { config: s.config, secrets: s.secrets }
-                    } else {
-                        next = mergeSSH(current, s, this.effective)
-                    }
-                    this.active()
-                    return next
-                })
-                this.status = full ? '已切换。请重启 Tabby，使插件和快捷键全部生效。' : 'SSH 配置已合并并加密保存。重新打开连接即可使用。'
+                this.status = await applySnapshot(s, this.pass, this.config, this.profiles, this.electron,
+                    () => this.active(), (m, d) => this.confirm(m, d), (p, n) => this.saveNew(p, n))
             }
         } catch (e) {
             this.status = e instanceof BackupError ? e.message : '操作未完成。请检查 Vault 解锁、文件权限及是否与已有文件重名；配置若同时更改，请重试。'
