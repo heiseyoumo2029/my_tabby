@@ -722,6 +722,10 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
         this.termContainerSubscriptions.subscribe(this.blurred$, () => this.frontend && (this.frontend.enableResizing = false))
 
         this.termContainerSubscriptions.subscribe(this.frontend.mouseEvent$, event => {
+            // Only macOS uses Control-click as a secondary click. Elsewhere it
+            // must reach the link handler without also pasting the clipboard.
+            const secondary = event.button === 2 ||
+                (event.button === 0 && event.ctrlKey && this.hostApp.platform === Platform.macOS)
             if (event.type === 'mousedown') {
                 if (event.which === 1) {
                     this.multifocus.cancel()
@@ -734,13 +738,13 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
                     event.stopPropagation()
                     return
                 }
-                if (event.which === 3 || event.which === 1 && event.ctrlKey) {
+                if (secondary) {
                     this.handleRightMouseDown(event)
                     return
                 }
             }
             if (event.type === 'mouseup') {
-                if (event.which === 3 || event.which === 1 && event.ctrlKey) {
+                if (secondary) {
                     this.handleRightMouseUp(event)
                     return
                 }

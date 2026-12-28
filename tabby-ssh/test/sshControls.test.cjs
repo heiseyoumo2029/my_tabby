@@ -22,16 +22,41 @@ class SplitTabComponent {
 }
 const modalMember = name => method('tabby-ssh/src/components/sftpTransferDestinationModal.component.ts', 'SFTPTransferDestinationModalComponent', name)
 const closeFromButton = method('tabby-core/src/components/tabHeader.component.ts', 'TabHeaderComponent', 'closeFromButton')
+const terminalMouse = method('tabby-terminal/src/api/baseTerminalTab.component.ts', 'BaseTerminalTabComponent', 'attachTermContainerHandlers')
 const panelMethods = ['history', 'cursor', 'navigate', 'showLocation', 'stepHistory', 'backToFiles',
     'canGoForward', 'canGoBack', 'close'].map(name => method('tabby-ssh/src/components/sftpPanel.component.ts', 'SFTPPanelComponent', name)).join('\n')
 const program = `class Copy { ${copy} ${focus} ${finish} } class Header { ${closeFromButton} } class Panel { ${panelMethods} }
+class TerminalMouse { ${terminalMouse} }
+exports.TerminalMouse = TerminalMouse;
 class Destination { ${modalMember('editVersion')}
 ${modalMember('setDestination')} ${modalMember('suggestShellPath')} ${confirm} ${cancel} }\nexports.Panel = Panel; exports.Header = Header; exports.Copy = Copy; exports.Destination = Destination`
 const js = ts.transpileModule(program, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
 const moduleExports = {}
-vm.runInNewContext(js, { exports: moduleExports, path, document: { activeElement: null }, SplitTabComponent, sortSFTPFiles: files => files })
+const Platform = { Windows: 1, Linux: 2, macOS: 3 }
+vm.runInNewContext(js, { exports: moduleExports, Platform, auditTime: () => {}, path, document: { activeElement: null }, SplitTabComponent, sortSFTPFiles: files => files })
 
 async function main () {
+    // Exercise both phases of the real terminal handler; don't touch an OS clipboard.
+    for (const platform of Object.values(Platform)) {
+        const t = new moduleExports.TerminalMouse()
+        const calls = []
+        let emit
+        t.hostApp = { platform }
+        t.platform = t.hostWindow = {}
+        t.frontend = { mouseEvent$: {}, resize$: { pipe () {} } }
+        t.termContainerSubscriptions = { subscribe (source, cb) { if (source === t.frontend.mouseEvent$) emit = cb } }
+        t.detachTermContainerHandlers = () => {}
+        t.multifocus = { cancel () {} }
+        t.handleRightMouseDown = () => calls.push('down')
+        t.handleRightMouseUp = () => calls.push('up')
+        t.attachTermContainerHandlers()
+        for (const [button, ctrlKey, secondary] of [[0, false, false], [0, true, platform === Platform.macOS], [2, false, true]]) {
+            calls.length = 0
+            for (const type of ['mousedown', 'mouseup']) emit({ type, button, which: button + 1, ctrlKey })
+            assert.deepEqual(calls, secondary ? ['down', 'up'] : [])
+        }
+    }
+
     const copied = []
     const c = new moduleExports.Copy()
     c.profile = { options: { host: '192.168.1.2', port: 2222 } }
