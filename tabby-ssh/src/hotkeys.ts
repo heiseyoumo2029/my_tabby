@@ -8,6 +8,7 @@ import { commandSlots, commandId } from './session/shellCommands'
 export class SSHHotkeyProvider extends HotkeyProvider {
     hotkeys: HotkeyDescription[] = [
         ...commandSlots.map(slot => ({ id: commandId(slot), name: this.translate.instant('SSH command') + ' ' + slot })),
+        { id: 'ssh-upload-clipboard-image', name: 'SSH：上传剪贴板图片（确认目标）' },
         { id: 'ssh-reset-input-modes', name: this.translate.instant('Reset SSH terminal input modes') },
         {
             id: 'restart-ssh-session',

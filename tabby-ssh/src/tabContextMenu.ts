@@ -22,6 +22,12 @@ export class SFTPContextMenu extends TabContextMenuItemProvider {
             return []
         }
         const items = [{
+            label: tab.watching ? '停止关注 tmux 窗格' : '关注当前 tmux 窗格', click: () => { if (tab.watching) { tab.stopWatching() } else { void tab.watchCurrentPane() } },
+        }, {
+            label: tab.readOnly ? '解除终端只读' : '只读观察（不限制 SFTP）', click: () => tab.toggleObservation(),
+        }, {
+            label: '上传剪贴板图片…', click: () => { void tab.uploadClipboardImage() },
+        }, {
             label: this.translate.instant('Open SFTP panel'),
             click: () => {
                 tab.openSFTP()

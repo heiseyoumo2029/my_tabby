@@ -1,6 +1,6 @@
 /** Linux terminal probe (only the explicit fit operation can resize a tmux window), run without a PTY on the interactive SSH transport. */
 export const WORKING_DIRECTORY_PROBE = String.raw`
-import os, sys, json, subprocess
+import os, sys, json, subprocess, re
 
 def result(**values):
     print('TABBY_CWD:' + json.dumps(values))
@@ -74,6 +74,22 @@ if p['name'].startswith('tmux'):
         if len(matches) != 1:
             result(error='Current tmux client was not found on the configured socket')
         _, tty, target = matches[0]
+        if op in ('watch-bind', 'watch-return'):
+            identity = '#{pid}:#{session_id}:#{window_id}:#{pane_id}:#{pane_pid}'
+            if op == 'watch-bind':
+                value = subprocess.check_output(command + ['display-message', '-p', '-c', tty, '-t', target + ':', identity], timeout=3).decode().strip()
+                result(watch=value)
+            wanted = sys.argv[5] if len(sys.argv) > 5 else ''
+            if not re.fullmatch(r'[0-9]+:\$[0-9]+:@[0-9]+:%[0-9]+:[0-9]+', wanted):
+                result(error='Invalid tmux identity')
+            server, sess, win, pane, process = wanted.split(':')
+            if target != sess:
+                result(error='SSH client is now in a different tmux session')
+            selector = sess + ':' + win + '.' + pane
+            actual = subprocess.check_output(command + ['display-message', '-p', '-t', selector, identity], timeout=3).decode().strip()
+            if actual != wanted: result(error='Watched pane changed')
+            subprocess.check_output(command + ['select-window', '-t', sess + ':' + win, ';', 'select-pane', '-t', selector], timeout=3)
+            result(watch=actual)
         if op in ('fit', 'refresh'):
             # A one-shot resize-window -A leaves tmux in manual mode. Let the
             # server handle future attach/detach/resize events for this window.

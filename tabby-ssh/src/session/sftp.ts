@@ -143,18 +143,15 @@ export class SFTPSession {
 
     private async uploadBufferContents (path: string, data: Uint8Array): Promise<void> {
         this.logger.info('Uploading clipboard data into', path)
-        const tempPath = path + '.tabby-upload'
-        let handle: SFTPFileHandle|null = null
+        // Clipboard images use fresh names. Never truncate or unlink an existing
+        // remote file, including if exclusive creation did not return a handle.
+        const handle = await this.open(path, russh.OPEN_WRITE | russh.OPEN_CREATE | 0x20)
         try {
-            handle = await this.open(tempPath, russh.OPEN_WRITE | russh.OPEN_CREATE)
             await handle.write(data)
             await handle.close()
-            handle = null
-            await this.unlink(path).catch(() => null)
-            await this.rename(tempPath, path)
         } catch (e) {
-            await handle?.close().catch(() => null)
-            await this.unlink(tempPath).catch(() => null)
+            await handle.close().catch(() => null)
+            await this.unlink(path).catch(() => null)
             throw e
         }
     }

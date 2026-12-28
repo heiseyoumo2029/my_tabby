@@ -19,6 +19,9 @@
     select.form-select.form-select-sm.mt-2(*ngIf='panes.length', #pane, [disabled]='checking', (change)='selectTmuxPane(pane.value)')
         option(value='', selected, disabled, translate) Choose a tmux pane
         option(*ngFor='let item of panes', [value]='item.id') {{item.label}}
+    label.d-block.mt-2(*ngIf='offerRepair')
+        input.me-2(type='checkbox', [(ngModel)]='keepCompleted', [disabled]='checking')
+        | 断线保留已传文件和本次清单（在原标签重连后右键源目录补传）
     .text-danger.mt-2(*ngIf='error') {{error}}
 .modal-footer
     button.btn.btn-primary(type='button', (click)='confirm()', [disabled]='checking', translate) Transfer

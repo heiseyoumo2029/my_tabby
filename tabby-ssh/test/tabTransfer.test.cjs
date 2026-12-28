@@ -16,7 +16,7 @@ const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind
 const moduleExports = {}
 vm.runInNewContext(js, {
     exports: moduleExports,
-    require: name => name === 'russh' ? { OPEN_READ: 1, OPEN_WRITE: 2, OPEN_CREATE: 8 } : name === 'path' ? require('path') : { FileTransfer },
+    require: name => name === 'russh' ? { OPEN_READ: 1, OPEN_WRITE: 2, OPEN_CREATE: 8 } : ['crypto', 'path'].includes(name) ? require(name) : { FileTransfer },
 })
 const { TabFileTransfer } = moduleExports
 
@@ -112,6 +112,48 @@ async function main () {
     assert.equal(t.isComplete(), true)
     await assert.rejects(new TabFileTransfer(folder).run(source, destination, '/target/source'), /exists/)
     assert.equal(copied.get('/target/source/a').toString(), 'ok')
+    // Realistic SFTP directory listings; inject a lost response during the second file.
+    const { DirectoryJournal, RepairDirectoryTransfer } = moduleExports
+    const path = require('node:path').posix
+    function tree (items) {
+        const nodes = new Map(items)
+        const opens = []
+        const attr = p => ({ fullPath: p, name: path.basename(p), isDirectory: nodes.get(p) === null,
+            isSymlink: false, size: nodes.get(p)?.length || 0, modified: new Date(1000) })
+        return { opens, nodes,
+            stat: async p => attr(p),
+            readdir: async p => [...nodes.keys()].filter(k => path.dirname(k) === p).map(attr),
+            mkdir: async p => { if (nodes.has(p)) throw Error('exists'); nodes.set(p, null) },
+            unlink: async p => { nodes.delete(p) },
+            open: async (p, flags) => {
+                let read = false
+                if (flags !== 1) {
+                    if (nodes.has(p)) throw Error('exists')
+                    opens.push(p)
+                    nodes.set(p, '')
+                }
+                return { close: async () => {}, read: async () => read ? Buffer.alloc(0) : (read = true, Buffer.from(nodes.get(p))),
+                    write: async bytes => { nodes.set(p, bytes.toString()); if (p === '/out/b' && fail) throw Error('network') } }
+            } }
+    }
+    let fail = true
+    const src = tree([['/src', null], ['/src/a', 'aa'], ['/src/b', 'bb']])
+    const dst = tree([])
+    const j = new DirectoryJournal({ name: 'src', fullPath: '/src', isDirectory: true }, '/out')
+    await assert.rejects(new RepairDirectoryTransfer(j).run(src, dst, '/out'), /network/)
+    assert.deepEqual([...j.entries].map(e => e.state), ['done', 'failed'])
+    fail = false
+    src.nodes.set('/src/b', 'changed')
+    await assert.rejects(new RepairDirectoryTransfer(j).run(src, dst, '/out'), /冲突/)
+    assert.equal(dst.nodes.has('/out/b'), false)
+    src.nodes.set('/src/b', 'bb')
+    dst.nodes.set('/out/b', 'foreign')
+    await assert.rejects(new RepairDirectoryTransfer(j).run(src, dst, '/out'), /冲突/)
+    assert.equal(dst.nodes.get('/out/b'), 'foreign')
+    dst.nodes.delete('/out/b')
+    await new RepairDirectoryTransfer(j).run(src, dst, '/out')
+    assert.equal(dst.opens.filter(p => p === '/out/a').length, 1)
+    assert.equal(dst.nodes.get('/out/b'), 'bb')
     console.log('tabTransfer: file and directory transfer tests passed')
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

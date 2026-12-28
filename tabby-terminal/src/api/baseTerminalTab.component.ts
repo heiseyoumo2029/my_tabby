@@ -1,4 +1,4 @@
-import { Observable, Subject, first, auditTime, debounce, interval } from 'rxjs'
+import { Observable, Subject, first, filter, auditTime, debounce, interval } from 'rxjs'
 import { Spinner } from 'cli-spinner'
 import colors from 'ansi-colors'
 import { NgZone, OnInit, OnDestroy, Injector, ViewChild, HostBinding, Input, ElementRef, InjectFlags, Component } from '@angular/core'
@@ -166,7 +166,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
     private frontendWriteLock = Promise.resolve()
     private pasteHotkeyActive = false
 
-    get terminalInputEnabled (): boolean { return true }
+    get terminalInputEnabled (): boolean { return !this.readOnly }
 
     protected terminalOutputIdle (): Promise<void> { return this.frontendWriteLock }
 
@@ -174,7 +174,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
         if (!this.frontend) {
             throw new Error('Frontend not ready')
         }
-        return this.frontend.input$
+        return this.frontend.input$.pipe(filter(() => !this.readOnly))
     }
 
     get output$ (): Observable<string> { return this.output }
@@ -221,7 +221,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
         this.setTitle(this.translate.instant('Terminal'))
 
         this.subscribeUntilDestroyed(this.hotkeys.unfilteredHotkey$, async hotkey => {
-            if (!this.hasFocus || !this.terminalInputEnabled) {
+            if (!this.hasFocus || (!this.terminalInputEnabled && !this.readOnly)) {
                 return
             }
             if (hotkey === 'search') {
@@ -240,7 +240,9 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
         })
 
         this.subscribeUntilDestroyed(this.hotkeys.hotkey$, async hotkey => {
-            if (!this.hasFocus || !this.terminalInputEnabled) {
+            if (!this.hasFocus || (!this.terminalInputEnabled && !(this.readOnly && [
+                'copy', 'ctrl-c', 'select-all', 'scroll-to-top', 'scroll-page-up', 'scroll-up', 'scroll-down', 'scroll-page-down', 'scroll-to-bottom',
+            ].includes(hotkey)))) {
                 return
             }
             switch (hotkey) {
@@ -249,7 +251,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
                         this.frontend.copySelection()
                         this.frontend.clearSelection()
                         this.notifications.notice(this.translate.instant('Copied'))
-                    } else {
+                    } else if (!this.readOnly) {
                         this.forEachFocusedTerminalPane(tab => tab.sendInput('\x03'))
                     }
                     break
@@ -505,6 +507,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
      * Feeds input into the active session
      */
     sendInput (data: string|Buffer): void {
+        if (this.readOnly) { return }
         if (!(data instanceof Buffer)) {
             data = Buffer.from(data, 'utf-8')
         }
@@ -543,8 +546,8 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
         await this.frontend.write(data)
     }
 
-    async paste (): Promise<void> {
-        let data = this.platform.readClipboard()
+    async paste (data = this.platform.readClipboard()): Promise<void> {
+        if (this.readOnly || !data) { return }
         if (this.hostApp.platform === Platform.Windows) {
             data = data.replaceAll('\r\n', '\r')
         } else {

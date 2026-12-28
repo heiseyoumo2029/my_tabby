@@ -10,6 +10,12 @@
 
 ## Current Capabilities
 
+### SSH 效率预览（in progress：待实机验收）
+
+- 普通文本粘贴与显式图片上传分开；SSH 只读拦截终端输入，SFTP 独立。可订阅当前绑定的 tmux 窗格，标签铃铛定位，不从静默推断任务成功。
+- 跨标签目录任务可保留有限的内存清单，重连时核验身份、源元数据及目的条目后补缺；不覆盖未知文件。预设批量应用前核对逐机差异并复查。
+- 代码位于 tabby-ssh、tabby-terminal、tabby-core 与 contrib/tmux-presets；后续验证 Windows 真机输入、共享 tmux 客户端和真实断网。见[操作说明](docs/ssh-efficiency-preview.zh-CN.md)。
+
 ### 终端与远端 tmux 组合预设（in progress：预览分支，待桌面验收）
 
 - 本机可从终端配色页选五套同名 ANSI 色表；SSH 设置可单选或多选已连接会话，导入、切换或移除远端预设。默认不改键位，来源机基础配置须另行勾选。
@@ -105,6 +111,8 @@
 3. 后续考虑自动识别 tmux pane、目录传输和断点续传。
 
 ## Change Log
+
+- 2026-12-29：预览分支加入安全粘贴、只读、tmux 关注、目录补传和逐机变更预览。
 
 - 2026-12-28：预览分支增加可选的 tmux 组合预设与批量 SSH 导入，见 [操作与回退说明](contrib/tmux-presets/README.md)。
 

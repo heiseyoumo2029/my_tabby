@@ -12,7 +12,7 @@ const vm = require('node:vm')
 const source = fs.readFileSync('tabby-ssh/src/session/ssh.ts', 'utf8')
 const tree = ts.createSourceFile('ssh.ts', source, ts.ScriptTarget.Latest, true)
 const type = tree.statements.find(x => ts.isClassDeclaration(x) && x.name.text === 'SSHSession')
-const methods = ['queryTmux', 'queryCurrentWorkingDirectory', 'runDirectoryProbe', 'fitTmuxWindow', 'openShellChannel',
+const methods = ['bindWatch', 'queryTmux', 'queryCurrentWorkingDirectory', 'runDirectoryProbe', 'fitTmuxWindow', 'openShellChannel',
     'startShellChannel', 'listLoginTerminals', 'bindLoginTerminal', 'shellStartQueue', 'shellIdentities', 'shellsStarted']
 const members = methods.map(name => type.members.find(x => x.name?.getText(tree) === name).getText(tree)).join('\n')
 const probeSource = fs.readFileSync('tabby-ssh/src/session/workingDirectoryProbe.ts', 'utf8')
@@ -105,6 +105,13 @@ async function main () {
         assert.equal(await current(shell, socket), dirs[other])
         assert.equal(await current(shell, '', process.env.TMUX_BINARY), dirs[other])
         assert.equal(await current(shell, socket, process.env.TMUX_BINARY), dirs[other])
+        const watch = await query.bindWatch(shell, socket, process.env.TMUX_BINARY)
+        const observed = await query.queryTmux(undefined, socket, process.env.TMUX_BINARY, watch)
+        assert.equal(observed.split('|')[0], watch)
+        assert.equal(watch.split(':')[3], panes[other])
+        tmux(['select-pane', '-t', panes[active]])
+        await query.bindWatch(shell, socket, process.env.TMUX_BINARY, watch)
+        assert.equal(await current(shell), dirs[other])
         assert.equal(await current(sibling), second)
         const window = tmux(['display-message', '-p', '-t', panes[0], '#{window_id}']).trim()
         const width = () => Number(tmux(['display-message', '-p', '-t', window, '#{window_width}']))

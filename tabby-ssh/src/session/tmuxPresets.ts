@@ -21,13 +21,21 @@ export interface TmuxPresetOptions {
     reload: boolean
 }
 
+export interface PresetPlan { token: string, skip: boolean, message: string }
+export function deployTmuxPreset (session: SSHSession, options: TmuxPresetOptions, action: 'install'|'remove', socket: string, expected: string): Promise<string> {
+    return requestPreset(session, options, action, socket, expected) as Promise<string>
+}
+export function previewTmuxPreset (session: SSHSession, options: TmuxPresetOptions, action: 'install'|'remove', socket: string): Promise<PresetPlan> {
+    return requestPreset(session, options, 'preview-' + action, socket) as Promise<PresetPlan>
+}
+
 // Fixed bundled installer only; never send input to a shell pane or start an SSH connection.
-export async function deployTmuxPreset (session: SSHSession, options: TmuxPresetOptions, action: 'install'|'remove', socket: string): Promise<string> {
+async function requestPreset (session: SSHSession, options: TmuxPresetOptions, action: string, socket: string, expected?: string): Promise<string|PresetPlan> {
     if (!session.open || !(session.ssh instanceof russh.AuthenticatedSSHClient)) { throw new Error('SSH 已断开') }
     if (socket && (!socket.startsWith('/') || socket.includes('\0'))) { throw new Error('tmux socket 必须是绝对路径') }
     const ssh = session.ssh
     const encode = (s: string) => Buffer.from(s, 'utf8').toString('base64')
-    const args = encode(JSON.stringify({ ...options, socket, action, themes: tmuxThemes, assets }))
+    const args = encode(JSON.stringify({ ...options, socket, action, expected, themes: tmuxThemes, assets }))
     const cmd = shellQuote.quote(['python3', '-I', '-c', `import base64;exec(base64.b64decode('${encode(installer)}'))`, args])
     let done = false
     let channel: russh.Channel|undefined
@@ -37,7 +45,7 @@ export async function deployTmuxPreset (session: SSHSession, options: TmuxPreset
         const ch = await ssh.activateChannel(await ssh.openSessionChannel())
         if (done) { void ch.close().catch(() => null); throw new Error('SSH 请求已过期') }
         channel = ch
-        const result = new Promise<string>((resolve, reject) => {
+        const result = new Promise<string|PresetPlan>((resolve, reject) => {
             const chunks: Buffer[] = []
             let size = 0
             const finish = () => {
@@ -46,6 +54,13 @@ export async function deployTmuxPreset (session: SSHSession, options: TmuxPreset
                 try {
                     const receipt = JSON.parse(frame.slice('TABBY_PRESET:'.length))
                     const message = String(receipt.message).replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 768)
+                    if (receipt.ok === true && action.startsWith('preview-')) {
+                        const plan = receipt.message
+                        if (!plan || !/^[a-f0-9]{64}$/.test(plan.token) || typeof plan.skip !== 'boolean' || typeof plan.message !== 'string') {
+                            reject(new Error('预览回执无效')); return
+                        }
+                        resolve({ token: plan.token, skip: plan.skip, message: plan.message.slice(0, 256) }); return
+                    }
                     if (receipt.ok === true) { resolve(message) } else { reject(new Error(message)) }
                 } catch (e) { reject(e) }
             }

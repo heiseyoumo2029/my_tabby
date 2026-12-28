@@ -21,6 +21,8 @@ export class SFTPTransferDestinationModalComponent {
     loadingPanes = false
     error = ''
     checking = false
+    offerRepair = false
+    keepCompleted = true
 
     private editVersion = 0
 

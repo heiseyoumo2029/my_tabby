@@ -105,6 +105,7 @@ export class SSHSession {
     get keyboardInteractivePrompt$ (): Observable<KeyboardInteractivePrompt> { return this.keyboardInteractivePrompt }
     get willDestroy$ (): Observable<void> { return this.willDestroy }
 
+    serverFingerprint = ''
     activePrivateKey: russh.KeyPair|null = null
     authUsername: string|null = null
 
@@ -399,7 +400,15 @@ export class SSHSession {
         await this.runDirectoryProbe(refresh ? 'refresh' : 'fit', key, executable, socketPath)
     }
 
-    private async runDirectoryProbe (op: 'list'|'path'|'fit'|'refresh', key = '', executable = '', socketPath = ''): Promise<{ path?: string, sessions?: string[] }> {
+    async bindWatch (shell: russh.Channel, socket: string, executable: string, go = ''): Promise<string> {
+        const key = await this.shellIdentities.get(shell)
+        if (!key || [socket, executable].some(s => s && (!s.startsWith('/') || s.includes('\0')))) { throw new Error('不能绑定当前 SSH 客户端') }
+        const res = await this.runDirectoryProbe(go ? 'watch-return' : 'watch-bind', key, executable, socket, go)
+        if (!res.watch || !/^\d+:\$\d+:@\d+:%\d+:\d+$/.test(res.watch)) { throw new Error('当前终端未绑定 tmux 窗格') }
+        return res.watch
+    }
+
+    private async runDirectoryProbe (op: 'list'|'path'|'fit'|'refresh'|'watch-bind'|'watch-return', key = '', executable = '', socketPath = '', watch = ''): Promise<{ watch?: string, path?: string, sessions?: string[] }> {
         if (!(this.ssh instanceof russh.AuthenticatedSSHClient)) { throw new Error('SSH is not connected') }
         const ssh = this.ssh
         let channel: russh.Channel|undefined
@@ -429,7 +438,7 @@ export class SSHSession {
             // shell-quote 1.x drops empty argv entries. Encode the argument tuple
             // too: the default socket and executable are both intentionally empty.
             const encoded = Buffer.from(WORKING_DIRECTORY_PROBE).toString('base64')
-            const args = Buffer.from(JSON.stringify([op, key, executable, socketPath])).toString('base64')
+            const args = Buffer.from(JSON.stringify([op, key, executable, socketPath, watch])).toString('base64')
             const code = `import base64,json,sys;sys.argv[1:]=json.loads(base64.b64decode('${args}').decode());exec(base64.b64decode('${encoded}'))`
             const command = shellQuote.quote(['python3', '-c', code])
             const result = (await Promise.all([ch.requestExec(command), output]))[1]
@@ -461,7 +470,7 @@ export class SSHSession {
     }
 
     /** Run a non-interactive tmux query without writing to the user's shell. */
-    async queryTmux (pane?: string, socketPath = '', executable = ''): Promise<string> {
+    async queryTmux (pane?: string, socketPath = '', executable = '', watch = ''): Promise<string> {
         if (!(this.ssh instanceof russh.AuthenticatedSSHClient)) {
             throw new Error('Cannot query tmux before auth')
         }
@@ -503,7 +512,10 @@ export class SSHSession {
                 subscriptions.push(channel.closed$.subscribe(() => resolve(Buffer.concat(chunks).toString('utf8'))))
             })
             const command = [executable || 'tmux', ...(socketPath ? ['-S', socketPath] : [])]
-            command.push(...(pane
+            if (watch && !/^\d+:\$\d+:@\d+:%\d+:\d+$/.test(watch)) { throw new Error('Invalid watch target') }
+            const [, session, win, id] = watch.split(':')
+            command.push(...(watch ? ['display-message', '-p', '-t', session + ':' + win + '.' + id,
+                '#{pid}:#{session_id}:#{window_id}:#{pane_id}:#{pane_pid}|#{window_activity}|#{window_bell_flag}|#{pane_dead}|#{pane_dead_status}|#{pane_current_command}'] : pane
                 ? ['display-message', '-p', '-t', pane, '#{pane_current_path}']
                 : ['list-panes', '-a', '-F', '#{pane_id} #{session_name}:#{window_index}.#{pane_index}']))
             const result = (await Promise.all([channel.requestExec(shellQuote.quote(command)), output]))[1]
@@ -724,6 +736,7 @@ export class SSHSession {
     }
 
     private async verifyHostKey (key: russh.SshPublicKey): Promise<boolean> {
+        this.serverFingerprint = key.fingerprint()
         this.emitServiceMessage('Host key fingerprint:')
         this.emitServiceMessage(colors.white.bgBlack(` ${key.algorithm()} `) + colors.bgBlackBright(' ' + key.fingerprint() + ' '))
         if (!this.config.store.ssh.verifyHostKeys) {

@@ -12,6 +12,8 @@ profile-icon(
     [color]='tab.color ?? undefined'
 )
 
+i.fas.fa-lock.me-1(*ngIf='hasReadOnlyPane', title='含只读终端（不限制 SFTP）')
+button.btn.btn-sm.btn-warning(*ngIf='attentionTab as watched', type='button', [title]='watched.attention?.label', [attr.aria-label]='watched.attention?.label', (click)='visitAttention($event, watched)') 🔔
 .pin-indicator(*ngIf='tab.pinned')
     i.fas.fa-thumbtack
 

@@ -4,6 +4,7 @@ terminal-toolbar([tab]='this')
     button.btn.btn-sm.btn-link.flex-shrink-0(type='button', (click)='openSFTP()', *ngIf='session?.open', title='SFTP')
         i.far.fa-folder-open.me-1
         span SFTP
+    button.btn.btn-sm.btn-warning(*ngIf='readOnly', (click)='toggleObservation()', title='解除只读；SFTP 独立') 只读 · 解锁
     strong(
         style='user-select: text; cursor: text;'
         onclick='event.stopPropagation()'

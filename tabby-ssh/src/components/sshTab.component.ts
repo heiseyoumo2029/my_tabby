@@ -1,3 +1,5 @@
+import { PaneAttention } from '../session/paneAttention'
+import { randomBytes } from 'crypto'
 import * as russh from 'russh'
 import { marker as _ } from '@biesbjerg/ngx-translate-extract-marker'
 import colors from 'ansi-colors'
@@ -71,6 +73,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     ) {
         super(injector)
         this.sessionChanged$.subscribe(() => {
+            this.stopWatching()
             this.activeKIPrompt = null
             this.layout = 'terminal'
         })
@@ -94,6 +97,9 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                 return
             }
             switch (hotkey) {
+                case 'ssh-upload-clipboard-image':
+                    if (this.heldCommand !== hotkey && this.terminalInputEnabled) { this.heldCommand = hotkey; void this.uploadClipboardImage() }
+                    break
                 case 'ssh-reset-input-modes':
                     if (this.terminalInputEnabled) { this.frontend?.resetTerminalModes() }
                     break
@@ -134,6 +140,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             void this.fitTmuxWindow()
         })
         this.destroyed$.subscribe(() => {
+            this.stopWatching()
             this.disposed = true
             if (this.session && !this.session.open) { void this.session.destroy() }
         })
@@ -233,27 +240,122 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         return session
     }
 
-    /**
-     * Makes clipboard screenshots available to terminal-based AI clients. The
-     * clients already understand image file paths, so the image is copied to the
-     * SSH host with SFTP and its remote path is pasted into the active prompt.
-     */
-    async paste (): Promise<void> {
-        const image = this.platform.readClipboardImage()
-        if (!image || !this.sshSession) {
-            return super.paste()
-        }
+    watching = false
+    private watchGeneration = 0
+    private watchBell?: { unsubscribe (): void }
+    private watchTimer?: ReturnType<typeof setTimeout>
+    private watchLabel (reason: string, visit: () => void): void {
+        this.zone.run(() => {
+            const label = this.profile.options.host + ' · ' + reason
+            this.attention = { label, visit }
+            this.notifications.notice(label)
+        })
+    }
 
-        const remotePath = `/tmp/tabby-clipboard-${Date.now()}-${Math.random().toString(16).slice(2)}.${image.extension}`
+    stopWatching (): void {
+        this.watchGeneration++
+        this.watching = false
+        this.watchBell?.unsubscribe()
+        this.watchBell = undefined
+        clearTimeout(this.watchTimer)
+        this.attention = null
+    }
+
+    async watchCurrentPane (): Promise<void> {
+        this.stopWatching()
+        const ssh = this.sshSession, shell = this.session?.shell
+        if (!ssh || !shell) { return }
+        const gen = this.watchGeneration, socket = this.tmuxSocketPath, exe = this.tmuxExecutablePath
+        const valid = () => gen === this.watchGeneration && !this.disposed && this.session?.shell === shell && this.sshSession === ssh
+        this.watching = true
         try {
-            const sftp = await this.sshSession.openSFTP()
-            await sftp.uploadBuffer(remotePath, image.data)
-            this.sendInput(remotePath)
-            this.notifications.notice(this.translate.instant(_('Clipboard image uploaded')))
-        } catch (error) {
-            this.logger.error('Could not upload clipboard image', error)
-            this.notifications.error(this.translate.instant(_('Could not upload clipboard image')))
+            const id = await ssh.bindWatch(shell, socket, exe)
+            const tracker = new PaneAttention(id, Date.now())
+            const visit = async () => {
+                this.attention = null
+                this.setLayout('terminal')
+                if (!valid() || this.readOnly) { return }
+                try {
+                    if ((await this.platform.showMessageBox({ type: 'warning', message: '定位到关注的 tmux 窗格 ' + id.split(':')[3] + '？',
+                        detail: '同一 tmux 会话或窗口的其他客户端也可能看到切换。', buttons: ['取消', '定位'], defaultId: 0, cancelId: 0 })).response === 1 && valid() && !this.readOnly) {
+                        await ssh.bindWatch(shell, socket, exe, id)
+                    }
+                } catch (e) { this.notifications.error(e.message) }
+            }
+            if (!valid()) { return }
+            let lastBell = 0
+            this.watchBell = this.frontend?.bell$.subscribe(async () => {
+                if (!valid() || Date.now() - lastBell < 5000) { return }
+                lastBell = Date.now()
+                try {
+                    if (await ssh.bindWatch(shell, socket, exe) === id && valid()) {
+                        this.watchLabel('当前 tmux 客户端响铃 · ' + id.split(':')[3], visit)
+                    }
+                } catch { /* Unattributable bell: do not redirect a notification. */ }
+            })
+            const poll = async () => {
+                if (!valid()) { return }
+                try {
+                    const sample = await ssh.queryTmux(undefined, socket, exe, id)
+                    if (!valid()) { return }
+                    const note = tracker.sample(sample, Date.now())
+                    if (note && (!this.attention || !note.includes('安静'))) { this.watchLabel(id.split(':')[3] + ' · ' + note, visit) }
+                    this.watchTimer = setTimeout(() => { void poll() }, 5000)
+                } catch (e) {
+                    if (valid()) {
+                        this.stopWatching()
+                        this.watchLabel('关注结束：' + String(e.message).slice(0, 100), () => { this.attention = null })
+                    }
+                }
+            }
+            await poll()
+        } catch (e) {
+            if (valid()) { this.stopWatching(); this.notifications.error('未开始关注：' + e.message) }
         }
+    }
+
+    private uploadingImage = false
+    private inputGeneration = 0
+
+    toggleObservation (): void {
+        this.multifocus.cancel()
+        this.inputGeneration++
+        this.readOnly = !this.readOnly
+        this.focusPathTerminal()
+    }
+
+    async paste (): Promise<void> {
+        if (this.readOnly) { return }
+        const text = this.platform.readClipboard()
+        if (text) { return super.paste(text) }
+        if (this.platform.readClipboardImage()) {
+            this.notifications.notice('未上传图片。要发给 ' + this.profile.options.host + '，请使用“上传剪贴板图片”。')
+        }
+    }
+
+    async uploadClipboardImage (): Promise<void> {
+        const session = this.sshSession
+        const shell = this.session
+        if (this.uploadingImage || !this.terminalInputEnabled || !shell?.open || !session?.open) { return }
+        const image = this.platform.readClipboardImage()
+        if (!image) { this.notifications.notice('剪贴板里没有图片'); return }
+        const generation = this.inputGeneration
+        const active = () => generation === this.inputGeneration && !this.disposed && this.hasFocus &&
+            this.terminalInputEnabled && shell === this.session && shell.open && session === this.sshSession
+        const remotePath = '/tmp/tabby-clipboard-' + randomBytes(16).toString('hex') + '.png'
+        this.uploadingImage = true
+        try {
+            const target = (session.authUsername || this.profile.options.user || '?') + '@' + this.profile.options.host + ':' + (this.profile.options.port || 22)
+            if ((await this.platform.showMessageBox({ type: 'warning', message: '上传剪贴板图片到 ' + target + '？',
+                detail: remotePath + '（只插入路径，不执行）', buttons: ['取消', '上传图片'], defaultId: 0, cancelId: 0 })).response !== 1 || !active()) { return }
+            const sftp = await session.openSFTP()
+            if (!active()) { return }
+            await sftp.uploadBuffer(remotePath, image.data)
+            if (active()) { this.sendInput(remotePath) }
+            this.notifications.notice('图片已上传：' + remotePath)
+        } catch (error) {
+            this.notifications.error('图片上传失败：' + error.message)
+        } finally { this.uploadingImage = false }
     }
 
     protected onSessionDestroyed (): void {
@@ -470,7 +572,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     }
 
     get terminalInputEnabled (): boolean {
-        return !this.activeKIPrompt && !this.fileLayout && (!this.splitLayout || !document.activeElement?.closest('sftp-panel, ssh-workspace-divider'))
+        return !this.readOnly && !this.activeKIPrompt && !this.fileLayout && (!this.splitLayout || !document.activeElement?.closest('sftp-panel, ssh-workspace-divider'))
     }
 
     activateFiles (event: Event): void {

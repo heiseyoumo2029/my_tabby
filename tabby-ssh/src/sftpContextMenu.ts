@@ -7,6 +7,7 @@ import { SFTPContextMenuItemProvider } from './api'
 import { SFTPDeleteModalComponent } from './components/sftpDeleteModal.component'
 import { SFTPPanelComponent } from './components/sftpPanel.component'
 import { SSHTabComponent } from './components/sshTab.component'
+import { TransferRepairs } from './session/transferRepairs'
 import { TabFileTransfer } from './session/tabTransfer'
 import { SFTPTransferDestinationModalComponent } from './components/sftpTransferDestinationModal.component'
 
@@ -22,6 +23,7 @@ export class CommonSFTPContextMenu extends SFTPContextMenuItemProvider {
         private translate: TranslateService,
         private hostApp: HostAppService,
         private app: AppService,
+        private repairs: TransferRepairs,
         private notifications: NotificationsService,
     ) {
         super()
@@ -85,6 +87,7 @@ export class CommonSFTPContextMenu extends SFTPContextMenuItemProvider {
             label: this.translate.instant('Delete'),
         })
 
+        items.push(...this.repairs.items(panel.shellSession, item.fullPath))
         return items
     }
 
@@ -96,6 +99,9 @@ export class CommonSFTPContextMenu extends SFTPContextMenuItemProvider {
             const sshSession = tab.sshSession
             const modal = this.ngbModal.open(SFTPTransferDestinationModalComponent)
             const dialog: SFTPTransferDestinationModalComponent = modal.componentInstance
+            const sourceTab = this.repairs.sourceTab(panel.shellSession)
+            const sourceSession = panel.session
+            dialog.offerRepair = !!sourceTab && item.isDirectory && !!this.repairs.identity(sourceTab) && !!this.repairs.identity(tab)
             dialog.session = sshSession
             dialog.destinationPath = dialog.sftpPath = tab.sftpPath
             dialog.tmuxSocketPath = tab.tmuxSocketPath
@@ -117,6 +123,11 @@ export class CommonSFTPContextMenu extends SFTPContextMenuItemProvider {
             const resolvedTarget = path.resolve(destinationPath)
             if (sameHost && (resolvedTarget === sourcePath || (item.isDirectory && resolvedTarget.startsWith(sourcePath + '/')))) {
                 throw new Error('Source and destination are the same file')
+            }
+            if (sourceSession !== panel.session || sourceTab && sourceTab.sshSession !== sourceSession) { throw new Error('源连接已变化') }
+            if (dialog.offerRepair && dialog.keepCompleted && sourceTab) {
+                await this.repairs.start(sourceTab, tab, item, destinationPath)
+                return
             }
             const destination = await sshSession.openSFTP()
             const transfer = new TabFileTransfer(item)

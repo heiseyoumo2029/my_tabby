@@ -40,6 +40,10 @@ export abstract class BaseTabComponent extends BaseComponent {
      * Last tab activity state
      */
     hasActivity = false
+    readOnly = false
+
+    /** Optional local attention badge, never populated from arbitrary terminal text. */
+    attention: { label: string, visit: () => void }|null = null
 
     /**
      * ViewRef to the tab DOM element

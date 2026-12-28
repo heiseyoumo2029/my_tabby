@@ -57,6 +57,39 @@ async function main () {
         }
     }
 
+    const scope = {}
+    const base = name => method('tabby-terminal/src/api/baseTerminalTab.component.ts', 'BaseTerminalTabComponent', name)
+    const child = name => method('tabby-ssh/src/components/sshTab.component.ts', 'SSHTabComponent', name)
+    const inputCode = 'class Base {' + base('sendInput') + ' ' + base('paste') + '} class SSH extends Base {' +
+        child('paste') + ' ' + child('uploadClipboardImage') + '} exports.SSH = SSH'
+    vm.runInNewContext(ts.transpileModule(inputCode, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText,
+        { exports: scope, Buffer, Platform, OSC_FOCUS_IN: Buffer.alloc(0), OSC_FOCUS_OUT: Buffer.alloc(0) })
+    const sends = [], notices = [], ssh = new scope.SSH()
+    let text = 'from clipboard', imageReads = 0
+    Object.assign(ssh, { profile: { options: { host: 'target' } }, hostApp: { platform: Platform.Windows }, session: { feedFromTerminal: b => sends.push(b.toString()) },
+        config: { store: { terminal: {} } }, notifications: { notice: m => notices.push(m) },
+        platform: { readClipboard: () => text, readClipboardImage: () => { imageReads++; return {} } } })
+    await ssh.paste()
+    assert.deepEqual(sends, ['from clipboard'])
+    assert.equal(imageReads, 0, 'text wins over image')
+    text = ''
+    await ssh.paste()
+    assert.equal(notices.length, 1, 'image-only paste informs without an upload')
+    ssh.readOnly = true
+    ssh.sendInput('key or broadcast')
+    await ssh.paste()
+    await ssh.uploadClipboardImage()
+    assert.deepEqual(sends, ['from clipboard'])
+    const policy = {}
+    vm.runInNewContext(ts.transpileModule(fs.readFileSync('tabby-ssh/src/session/paneAttention.ts','utf8'), {
+        compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText, { exports: policy })
+    const attention = new policy.PaneAttention('id', 0)
+    assert.equal(attention.sample('id|1|0|0||codex', 0), null)
+    assert.match(attention.sample('id|1|0|0||codex', 60100), /非完成/)
+    assert.match(attention.sample('id|2|1|0||codex', 61000), /响铃/)
+    assert.match(attention.sample('id|3|0|0||bash', 62000), /退出码未知/)
+    assert.match(attention.sample('id|3|0|1|2|bash', 63000), /退出：2/)
+    assert.throws(() => attention.sample('other|3|0|0||bash', 65000))
     const copied = []
     const c = new moduleExports.Copy()
     c.profile = { options: { host: '192.168.1.2', port: 2222 } }

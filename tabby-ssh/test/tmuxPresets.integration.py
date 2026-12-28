@@ -37,9 +37,17 @@ with tempfile.TemporaryDirectory() as temp:
 
     tmux('-f', '/dev/null', 'new-session', '-d', 'sleep 120')
     try:
+        first = deploy(action='preview-install')
+        assert not first['skip'] and '首次安装' in first['message']
+        assert not (home / '.tabby-tmux-presets').exists()
+        main.write_bytes(baseline + b'# temporary edit\n')
+        assert '变化' in deploy(False, expected=first['token'])
+        main.write_bytes(baseline)
         assert '已刷新' in deploy()
         assert tmux('show-options', '-gv', 'status-position') == 'top'
         assert tmux('show-options', '-gv', '@mg-show-dir') == '1'
+        same = deploy(action='preview-install', reload=False)
+        assert same['skip'] and '一致' in same['message']
         before = main.read_bytes()
         root = home / '.tabby-tmux-presets'
         assert any(p.read_bytes() == baseline for p in root.glob('before-*'))

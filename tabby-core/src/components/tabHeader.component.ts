@@ -80,6 +80,21 @@ export class TabHeaderComponent extends BaseComponent {
         return items.slice(1)
     }
 
+    get hasReadOnlyPane (): boolean {
+        return this.tab instanceof SplitTabComponent ? this.tab.getAllTabs().some(t => t.readOnly) : this.tab.readOnly
+    }
+
+    get attentionTab (): BaseTabComponent|undefined {
+        return this.tab instanceof SplitTabComponent ? this.tab.getAllTabs().find(t => t.attention) : this.tab.attention ? this.tab : undefined
+    }
+
+    visitAttention (event: MouseEvent, tab: BaseTabComponent): void {
+        event.stopPropagation()
+        this.app.selectTab(this.tab)
+        if (this.tab instanceof SplitTabComponent) { this.tab.focus(tab) }
+        tab.attention?.visit()
+    }
+
     private closingFromButton = false
 
     async closeFromButton (event: MouseEvent): Promise<void> {

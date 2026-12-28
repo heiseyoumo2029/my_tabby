@@ -101,6 +101,9 @@ def apply(req):
     if not sys.platform.startswith('linux') or not shutil.which('tmux'):
         raise ValueError('目标需要 Linux、Python 3 和 tmux (PATH)')
     action = req['action']
+    preview = action.startswith('preview-')
+    if preview:
+        action = action[8:]
     if action not in ('install', 'remove'):
         raise ValueError('操作不支持')
     home = Path.home()
@@ -111,6 +114,52 @@ def apply(req):
             raise ValueError('XDG 配置在用户主目录外，请手动合并')
         main = xdg
     root = home / ROOT
+    def plan(old):
+        raw = old or b''
+        matches = list(REF.finditer(raw))
+        if raw.count(b'# tabby-preset-v1') != len(matches) or len(matches) > 1:
+            raise ValueError('配置中的托管行已手改或重复，不覆盖')
+        prior = matches[0][1].decode() if matches else ''
+        if root.is_symlink() or (root.exists() and (not root.is_dir() or root.stat().st_uid != os.geteuid() or root.stat().st_mode & 0o077)):
+            raise ValueError('预设目录不安全，请检查所有者和权限')
+        previous = {}
+        if prior:
+            location = root / prior
+            allowed = {'active.conf', 'appearance.conf', 'mg-window-label', 'window-labels.map', 'window-labels.colors', 'window-labels.conf'}
+            if location.is_symlink() or not location.is_dir():
+                raise ValueError('托管版本目录丢失或异常，不自动替换')
+            for item in location.iterdir():
+                if item.name not in allowed or item.is_symlink() or not item.is_file() or item.stat().st_size > 65536:
+                    raise ValueError('托管版本含未知文件，不自动覆盖')
+                previous[item.name] = item.read_bytes().decode()
+            canonical = {k: v.replace(prior, '@VERSION@') if k in ('active.conf', 'appearance.conf') else v for k, v in previous.items()}
+            if hashlib.sha256(json.dumps(canonical, sort_keys=True).encode()).hexdigest() != prior:
+                raise ValueError('托管版本已手改，不自动覆盖；请先备份并手动合并')
+        version, files = build_files(req) if action == 'install' else ('', {})
+        changed = prior != version
+        if action == 'remove':
+            detail = '移除持久引用，运行中的服务不变' if changed else '无托管行，跳过'
+        else:
+            detail = '首次安装' if not prior else '持久配置一致' if not changed else '切换持久配置'
+            appearance = previous.get('appearance.conf', '')
+            rows = lambda text: {line for line in text.splitlines() if line and not line.startswith('#')}
+            public = lambda text: rows(re.sub(r'/[a-f0-9]{64}/', '/VERSION/', text))
+            different = public(appearance) ^ public(files['appearance.conf'])
+            if changed:
+                fields = []
+                if any('style ' in line and '@mg' not in line for line in different): fields.append('颜色')
+                if any('status-position' in line for line in different): fields.append('位置')
+                if any('@mg' in line or 'window-status-format' in line for line in different): fields.append('标签')
+                if ('set -g mouse on' in previous.get('active.conf', '')) != req.get('base', False): fields.append('基础键位')
+                detail += '：' + '、'.join(fields or ['资源文件'])
+            detail += '；' + ('请求刷新所选 socket 的外观' if req['reload'] else '不改运行中的服务')
+        token = hashlib.sha256(json.dumps([str(main), old is None, hashlib.sha256(raw).hexdigest(), action, version, req.get('socket'), req.get('reload')]).encode()).hexdigest()
+        return {'token': token, 'skip': not changed and not (action == 'install' and req['reload']), 'message': detail}
+
+    if preview:
+        return plan(read_config(main))
+    if req.get('expected') and req['expected'] != plan(read_config(main))['token']:
+        raise ValueError('预览后配置发生变化，请重新预览')
     if action == 'remove' and not root.exists():
         return '没有已安装的预设'
     root.mkdir(mode=0o700, exist_ok=True)
@@ -120,6 +169,9 @@ def apply(req):
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         old = read_config(main)
+        check = plan(old)
+        if req.get('expected') and req['expected'] != check['token']:
+            raise ValueError('预览后配置发生变化，请重新预览')
         raw = old or b''
         matches = list(REF.finditer(raw))
         if raw.count(b'# tabby-preset-v1') != len(matches) or len(matches) > 1:

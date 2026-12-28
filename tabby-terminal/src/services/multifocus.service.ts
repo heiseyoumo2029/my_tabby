@@ -47,7 +47,7 @@ export class MultifocusService {
         this.inputSubscription = currentTab.frontend?.input$.subscribe(data => {
             // A mouse packet describes a position on the source terminal, not
             // typed input. Never replay it at unrelated shell prompts.
-            if (isTerminalMouseReport(data)) { return }
+            if (!currentTab.terminalInputEnabled || isTerminalMouseReport(data)) { return }
             for (const tab of tabs) {
                 if (tab !== currentTab && tab.terminalInputEnabled) {
                     tab.sendInput(data)

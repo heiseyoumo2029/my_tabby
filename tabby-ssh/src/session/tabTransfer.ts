@@ -5,8 +5,8 @@ import { posix as path } from 'path'
 
 /** A bounded-memory transfer between two already authenticated SFTP sessions. */
 export class TabFileTransfer extends FileTransfer {
-    private done = false
-    private transferSize = 0
+    protected done = false
+    protected transferSize = 0
 
     constructor (private file: SFTPFile) {
         super()
@@ -76,7 +76,7 @@ export class TabFileTransfer extends FileTransfer {
         }
     }
 
-    private async copyFile (source: SFTPSession, destination: SFTPSession, sourcePath: string, destinationPath: string): Promise<void> {
+    protected async copyFile (source: SFTPSession, destination: SFTPSession, sourcePath: string, destinationPath: string): Promise<void> {
         let input: SFTPFileHandle|null = null
         let output: SFTPFileHandle|null = null
         let created = false
@@ -115,5 +115,131 @@ export class TabFileTransfer extends FileTransfer {
             }
             throw error
         }
+    }
+}
+
+// Session-local manifest; never merge an unrelated destination directory. Keep only
+// acknowledged files, never infer success from the size of an unacknowledged file.
+export class DirectoryJournal {
+    entries: { file: SFTPFile, relative: string, state: 'pending'|'failed'|'unknown'|'done'|'conflict', saved?: string }[] = []
+    scanned = false
+    ownsRoot = false
+    running = false
+    marker = '.tabby-transfer-' + require('crypto').randomBytes(16).toString('hex')
+    constructor (readonly folder: SFTPFile, readonly target: string) {}
+    summary (): string {
+        const counts = { done: 0, pending: 0, failed: 0, unknown: 0, conflict: 0 }
+        for (const e of this.entries) { counts[e.state]++ }
+        return `完成 ${counts.done}，待补 ${counts.pending}，失败 ${counts.failed}，未知 ${counts.unknown}，冲突 ${counts.conflict}`
+    }
+}
+
+const stamp = (file: SFTPFile) => [file.isDirectory, file.isSymlink, file.size, file.modified.getTime()].join(':')
+const safeName = (s: string) => !!s && s !== '.' && s !== '..' && !/[\\/\x00]/.test(s)
+
+// Read directory entries (not stat, which can follow links). Refuse to traverse
+// symlink ancestors even if the path happens to resolve back into the target.
+async function checkedList (s: SFTPSession, dir: string): Promise<SFTPFile[]> {
+    let p = '/'
+    for (const name of dir.split('/').filter(Boolean)) {
+        if (!safeName(name)) { throw new Error('目录路径无效') }
+        const entry = (await s.readdir(p)).find(f => f.name === name)
+        if (!entry?.isDirectory || entry.isSymlink) { throw new Error('目录已变化或含符号链接：' + dir) }
+        p = path.join(p, name)
+    }
+    return s.readdir(p)
+}
+
+export class RepairDirectoryTransfer extends TabFileTransfer {
+    constructor (readonly journal: DirectoryJournal) { super(journal.folder) }
+
+    async run (src: SFTPSession, dst: SFTPSession, target: string): Promise<void> {
+        const j = this.journal
+        if (j.running || j.target !== target || !path.isAbsolute(target) || !path.isAbsolute(j.folder.fullPath)) { throw new Error('任务或路径不匹配') }
+        j.running = true
+        const check = () => { if (this.isCancelled()) { throw new Error('已取消；保留清单与已传文件') } }
+        try {
+            if (!j.scanned) {
+                j.entries = []
+                const scan = async (dir: string, rel: string) => {
+                    if (rel.split('/').length > 64) { throw new Error('目录层级超过 64') }
+                    for (const f of await checkedList(src, dir)) {
+                        check()
+                        if (f.name === '.' || f.name === '..') { continue }
+                        if (!safeName(f.name) || f.isSymlink || (f.mode & 0o170000) && ![0o040000, 0o100000].includes(f.mode & 0o170000)) { throw new Error('不支持链接或特殊文件：' + f.name) }
+                        if (j.entries.length >= 10000) { throw new Error('单个清单最多 10000 项') }
+                        const relative = path.join(rel, f.name)
+                        j.entries.push({ file: f, relative, state: 'pending' })
+                        if (f.isDirectory) { await scan(path.join(dir, f.name), relative) }
+                    }
+                }
+                await scan(j.folder.fullPath, '')
+                j.scanned = true
+            }
+            check()
+            await checkedList(dst, path.dirname(target))
+            if (!j.ownsRoot) {
+                await dst.mkdir(target)
+                const marker = await dst.open(path.join(target, j.marker), russh.OPEN_WRITE | russh.OPEN_CREATE | 0x20)
+                await marker.close()
+                j.ownsRoot = true
+            }
+            const marker = (await checkedList(dst, target)).find(f => f.name === j.marker)
+            if (!marker || marker.isSymlink || marker.isDirectory || marker.size !== 0) { throw new Error('目的目录标记已变化，不继续写入') }
+            this.transferSize = j.entries.reduce((n, e) => n + (e.file.isDirectory ? 0 : e.file.size), 0)
+            // Per-directory maps are valid for this pass only. Reconnect always
+            // re-lists the tree and revalidates completed destinations.
+            const sourceDirs = new Map<string, Map<string, SFTPFile>>()
+            const targetDirs = new Map<string, Map<string, SFTPFile>>()
+            const lookup = async (s: SFTPSession, dirs: Map<string, Map<string, SFTPFile>>, dir: string, name: string) => {
+                if (!dirs.has(dir)) { dirs.set(dir, new Map((await checkedList(s, dir)).map(f => [f.name, f]))) }
+                return dirs.get(dir)!.get(name)
+            }
+            const blocked = new Set<string>()
+            for (const e of j.entries) {
+                check()
+                const relParent = path.dirname(e.relative)
+                if (blocked.has(relParent)) { e.state = 'conflict'; if (e.file.isDirectory) { blocked.add(e.relative) }; continue }
+                const parent = path.join(target, relParent), dest = path.join(target, e.relative)
+                this.setStatus(e.relative)
+                const source = await lookup(src, sourceDirs, path.join(j.folder.fullPath, relParent), e.file.name)
+                const existing = await lookup(dst, targetDirs, parent, e.file.name)
+                if (!source || source.isSymlink || source.isDirectory !== e.file.isDirectory ||
+                    (!source.isDirectory && stamp(source) !== stamp(e.file))) {
+                    e.state = 'conflict'; if (e.file.isDirectory) { blocked.add(e.relative) }; continue
+                }
+                if (existing) {
+                    if (e.saved && !existing.isSymlink && (e.file.isDirectory ? existing.isDirectory : stamp(existing) === e.saved)) {
+                        e.state = 'done'
+                        if (!e.file.isDirectory) { this.increaseProgress(e.file.size) }
+                        continue
+                    }
+                    e.state = 'conflict'; if (e.file.isDirectory) { blocked.add(e.relative) }; continue
+                }
+                check()
+                e.saved = undefined
+                e.state = 'unknown'
+                if (e.file.isDirectory) { await dst.mkdir(dest); e.saved = 'directory' } else {
+                    try {
+                        await this.copyFile(src, dst, path.join(j.folder.fullPath, e.relative), dest)
+                    } catch (error) {
+                        try {
+                            const listing = await checkedList(dst, parent)
+                            if (!listing.some(f => f.name === e.file.name)) { e.state = 'failed' }
+                        } catch { /* Lost acknowledgement: retain unknown until an explicit retry. */ }
+                        throw error
+                    }
+                    const written = await dst.stat(dest)
+                    const after = await src.stat(path.join(j.folder.fullPath, e.relative))
+                    if (written.size !== e.file.size || stamp(after) !== stamp(e.file)) { e.state = 'conflict'; continue }
+                    e.saved = stamp(written)
+                }
+                e.state = 'done'
+            }
+            check()
+            if (j.entries.some(e => e.state !== 'done')) { throw new Error('存在变化或冲突；未覆盖同名文件') }
+            await dst.unlink(path.join(target, j.marker))
+            this.done = true
+        } finally { j.running = false }
     }
 }
