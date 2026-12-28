@@ -367,3 +367,5 @@
 <!-- ALL-CONTRIBUTORS-LIST:END -->
 
 本项目遵循 [all-contributors](https://github.com/all-contributors/all-contributors) 规范。 欢迎任何形式的贡献！
+
+桌面端加密配置备份与迁移：[WebDAV、离线文件与整套切换](docs/encrypted-backup.zh-CN.md)。

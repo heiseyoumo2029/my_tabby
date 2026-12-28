@@ -32,6 +32,11 @@
 - 「设置 → 窗口」提供 15 套固定配色与“跟随终端配色”；选择后立即保存，重置只修改 `appearance.uiPalette`。
 - `tabby-core` 用预设生成界面 CSS 变量；终端继续使用原方案，自带固定颜色的主题不被覆盖。透明终端保留原底色，桌面验收应覆盖浅色界面搭配深色 SSH 分屏及系统毛玻璃。
 
+### WebDAV 与离线加密快照（in progress：已接入，待远端与桌面验收）
+
+- 桌面设置页手动交换 SSH 基础配置与可选关联 Vault 凭据，或切换整套配置及 Vault；整套切换前必须保存独立加密回退文件。
+- WebDAV 和文件共享版本化 AEAD 格式，HTTPS 不跟随重定向；条件写入保护远端并发，接收端独立 Vault 重新加密。详见 [使用说明](docs/encrypted-backup.zh-CN.md)。
+
 ## Planned Features
 
 ### 连接信息复制

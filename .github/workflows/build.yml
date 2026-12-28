@@ -9,6 +9,23 @@ permissions:
   contents: write
 
 jobs:
+  encrypted-backup:
+    name: Encrypted snapshot and HTTPS WebDAV round trip
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check with an isolated loopback TLS server
+        run: |
+          npm install --prefix "$RUNNER_TEMP/dav" --no-save --no-package-lock typescript@5.2.2 rxjs@7.8.1 js-yaml@4.1.1
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=test' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$DAV_TEST_KEY" -out "$DAV_TEST_CERT"
+          NODE_EXTRA_CA_CERTS="$DAV_TEST_CERT" NODE_PATH="$RUNNER_TEMP/dav/node_modules" node --test tabby-electron/test/encryptedBackup.cjs
+        env:
+          DAV_TEST_KEY: ${{ runner.temp }}/dav.key
+          DAV_TEST_CERT: ${{ runner.temp }}/dav.crt
+
   tmux-compat:
     name: tmux compatibility (${{ matrix.version }})
     runs-on: ubuntu-24.04
@@ -274,6 +291,7 @@ jobs:
     name: Publish Windows release packages
     runs-on: ubuntu-24.04
     needs:
+      - encrypted-backup
       - tmux-compat
       - ime
       - windows

@@ -177,7 +177,6 @@ export class ConfigService {
             this.store.vault = vault.store
             this.save()
         })
-        this.save = serializeFunction(this.save.bind(this))
     }
 
     mergeDefaults (): unknown {
@@ -228,6 +227,45 @@ export class ConfigService {
     }
 
     async save (): Promise<void> {
+        return this.queueWrite(() => this.saveCurrent())
+    }
+
+    // Ordinary saves and encrypted restores must share the same ordering.
+    private queueWrite = serializeFunction((operation: () => Promise<void>) => operation())
+
+    async withEncryptedSnapshot (operation: (snapshot: Vault) => Promise<Vault | void>): Promise<void> {
+        await this.queueWrite(async () => {
+            await lastValueFrom(this.ready$)
+            const original = this.vault.store
+            if (!original || this.store.encrypted !== true || this.store.configSync?.auto) {
+                throw new Error('Encrypted local configuration required; turn off Tabby Web auto-sync')
+            }
+            const revision = JSON.stringify(this._store)
+            const config = JSON.parse(revision)
+            delete config.vault
+            delete config.encrypted
+            delete config.configSync
+            const pass = await this.vault.getPassphrase()
+            const current = await this.vault.decrypt(original, pass)
+            const candidate = await operation({ config, secrets: current.secrets })
+            if (!candidate) { return }
+            // Never route imported plaintext through writeRaw, store, or normal save().
+            const encrypted = await this.vault.encrypt(candidate, pass)
+            if (!encrypted || this.vault.store !== original || revision !== JSON.stringify(this._store)) {
+                throw new Error('Configuration changed during restore')
+            }
+            const wrapper = { encrypted: true, vault: encrypted, configSync: this._store.configSync }
+            const next = { ...candidate.config, ...wrapper }
+            const proxy = new ConfigProxy(next, this.defaults)
+            await this.platform.saveConfig(yaml.dump(wrapper))
+            this._store = next
+            this.store = proxy
+            this.emitChange()
+            this.requestRestart()
+        })
+    }
+
+    private async saveCurrent (): Promise<void> {
         await lastValueFrom(this.ready$)
         if (!this._store) {
             throw new Error('Cannot save an empty store')

@@ -65,11 +65,11 @@ export const TAB_COLORS = [
     { name: _('Yellow'), value: '#ffd500' },
 ]
 
-export function serializeFunction <T extends () => Promise<any>> (fn: T): T {
-    let queue = Promise.resolve()
-    return ((...args) => {
+export function serializeFunction <A extends any[], R> (fn: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
+    let queue: Promise<unknown> = Promise.resolve()
+    return (...args: A) => {
         const res = queue.then(() => fn(...args))
         queue = res.catch(() => null)
         return res
-    }) as T
+    }
 }
