@@ -1,0 +1,7 @@
+[
+  {"id":"classic","name":"DBDS Classic","bg":"#171717","fg":"#d0d0d0","bar":"#303030","active":"#005f87","highlight":"#ffffff","accent":"#00afff","ansi":["#151515","#d75f5f","#87af87","#d7af5f","#5f87af","#af87af","#5fafaf","#d0d0d0","#686868","#ff8787","#afffaf","#ffd787","#87afff","#d7afff","#87ffff","#ffffff"]},
+  {"id":"nord","name":"Nord","bg":"#2e3440","fg":"#eceff4","bar":"#3b4252","active":"#434c5e","highlight":"#eceff4","accent":"#88c0d0","ansi":["#3b4252","#bf616a","#a3be8c","#ebcb8b","#81a1c1","#b48ead","#88c0d0","#e5e9f0","#4c566a","#bf616a","#a3be8c","#ebcb8b","#81a1c1","#b48ead","#8fbcbb","#eceff4"]},
+  {"id":"dracula","name":"Dracula","bg":"#282a36","fg":"#f8f8f2","bar":"#282a36","active":"#44475a","highlight":"#ffffff","accent":"#bd93f9","ansi":["#21222c","#ff5555","#50fa7b","#f1fa8c","#bd93f9","#ff79c6","#8be9fd","#f8f8f2","#6272a4","#ff6e6e","#69ff94","#ffffa5","#d6acff","#ff92df","#a4ffff","#ffffff"]},
+  {"id":"gruvbox","name":"Gruvbox Dark","bg":"#282828","fg":"#ebdbb2","bar":"#32302f","active":"#504945","highlight":"#fbf1c7","accent":"#fabd2f","ansi":["#282828","#cc241d","#98971a","#d79921","#458588","#b16286","#689d6a","#a89984","#928374","#fb4934","#b8bb26","#fabd2f","#83a598","#d3869b","#8ec07c","#ebdbb2"]},
+  {"id":"solarized","name":"Solarized Dark","bg":"#002b36","fg":"#93a1a1","bar":"#002b36","active":"#073642","highlight":"#fdf6e3","accent":"#2aa198","ansi":["#073642","#dc322f","#859900","#b58900","#268bd2","#d33682","#2aa198","#eee8d5","#002b36","#cb4b16","#586e75","#657b83","#839496","#6c71c4","#93a1a1","#fdf6e3"]}
+]

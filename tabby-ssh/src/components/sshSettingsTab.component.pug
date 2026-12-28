@@ -77,3 +77,40 @@ p(translate) Bind each SSH command number in Settings → Hotkeys. Text goes to 
     label.ms-2.text-nowrap
         input.me-1(type='checkbox', [(ngModel)]='config.store.ssh.commands[slot].execute', (ngModelChange)='config.save()')
         span(translate) Send Enter
+
+h3.mt-4 tmux 配色与窗口标签
+p.text-muted 只更改远端 tmux。要搭配本机颜色，请在「Color scheme」搜索 “tmux ·”。不会自动连接主机或终止会话。
+fieldset([disabled]='busy')
+    .form-line
+        label.header(for='tmux-theme') 配色
+        select#tmux-theme.form-control([(ngModel)]='preset.theme')
+            option(*ngFor='let t of themes', [value]='t.id') {{t.name}}
+    .form-line
+        label.header(for='tmux-labels') 窗口标签
+        select#tmux-labels.form-control([(ngModel)]='preset.labels')
+            option(value='process') 识别进程（mg:cc / mg:codex）
+            option(value='directory') 进程 + 当前目录名
+            option(value='name') 只显示 tmux 窗口名
+    .form-line
+        label.header(for='tmux-position') 状态栏位置
+        select#tmux-position.form-control([(ngModel)]='preset.position')
+            option(value='top') 顶部
+            option(value='bottom') 底部
+    label.d-block(*ngIf='preset.labels !== "name"')
+        input.me-2(type='checkbox', [(ngModel)]='preset.processColors')
+        | 按进程着色
+    label.d-block
+        input.me-2(type='checkbox', [(ngModel)]='preset.base')
+        | 同时导入来源机的鼠标、分屏、导航等设置（下次启动 tmux 服务时生效）
+    label.d-block
+        input.me-2(type='checkbox', [(ngModel)]='preset.reload')
+        | 立即刷新所选 tmux 服务（所有已附加客户端可见）
+    button.btn.btn-secondary.my-2(type='button', (click)='refreshTargets()') 刷新已连接的 SSH 目标
+    p.text-muted(*ngIf='!targets.length') 请先打开需要导入的 SSH 连接，再刷新列表。
+    .mb-1(*ngFor='let t of targets')
+        label
+            input.me-2(type='checkbox', [(ngModel)]='t.selected')
+            | {{t.label}}
+        small.d-block.text-muted(role='status') {{t.result}}
+    button.btn.btn-primary.me-2(type='button', (click)='applyPreset("install")', [disabled]='!hasTargets') 应用 / 切换预设
+    button.btn.btn-secondary(type='button', (click)='applyPreset("remove")', [disabled]='!hasTargets') 移除预设

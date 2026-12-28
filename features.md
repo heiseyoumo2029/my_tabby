@@ -10,6 +10,12 @@
 
 ## Current Capabilities
 
+### 终端与远端 tmux 组合预设（in progress：预览分支，待桌面验收）
+
+- 本机可从终端配色页选五套同名 ANSI 色表；SSH 设置可单选或多选已连接会话，导入、切换或移除远端预设。默认不改键位，来源机基础配置须另行勾选。
+- `contrib/tmux-presets` 保存来源机配置、共享色表与只改托管行的安装器；复用既有 mgraftcp 标签 helper，用单独 SSH exec 通道投递内置资源，不向用户终端输入命令。
+- 通过 tmux 3.0a/3.4 远端矩阵检查幂等安装、实时切换和备份还原边界。自定义启动文件需手工合并，真实多主机与 GUI 效果仍需试用。
+
 - SSH 标签支持单标签重连及打开 SFTP；SSH shell 使用 OSC 1337 上报工作目录。
 - SFTP 支持浏览目录、上传和下载；分屏标签可通过 `SplitTabComponent.getAllTabs()` 枚举。
 
@@ -99,6 +105,8 @@
 3. 后续考虑自动识别 tmux pane、目录传输和断点续传。
 
 ## Change Log
+
+- 2026-12-28：预览分支增加可选的 tmux 组合预设与批量 SSH 导入，见 [操作与回退说明](contrib/tmux-presets/README.md)。
 
 - 2026-10-29：记录 SSH 工具栏复制、批量重连、SFTP 目录同步和跨标签传输的进度。
 - 2026-10-29：加入 tmux pane 选择、跨标签单文件中转和远端 CI 测试。
