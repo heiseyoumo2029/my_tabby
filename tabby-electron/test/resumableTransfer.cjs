@@ -34,7 +34,7 @@ async function main () {
             linked = ssh
         }
         const st = await sftp.stat(p)
-        assert.equal(st.type, russh.SFTPFileType.File)
+        assert.equal(st.type, 1) // russh SFTPFileType.File is a TypeScript-only const enum
         assert.equal(st.size, size)
     }
     try {
@@ -63,7 +63,7 @@ async function main () {
                 }
                 await t.run()
                 assert.ok(!t.isComplete() && !fs.existsSync(target))
-                assert.equal(t.getCompletedBytes(), peer.BLOCK)
+                assert.equal(t.getCompletedBytes(), peer.BLOCK, errors.join("; "))
                 if (lost) { await lost; ssh = await connect() }
                 const offsets = []
                 const request = peer.TransferPeer.prototype.request
