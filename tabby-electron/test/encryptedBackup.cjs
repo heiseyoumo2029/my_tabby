@@ -196,7 +196,23 @@ test('actual ConfigService restore re-encrypts under destination Vault; errors l
         assert.equal(plain.snapshot.config.profiles.length, 2)
         await assert.rejects(system.replaceSystem(originalFile, plain, next, config, '', '', pass, rollback, () => {}))
         await system.offerSystemCopy(originalFile, path.join(folder, 'blank.yaml'), async () => false)
+        assert(!fs.existsSync(path.join(folder, 'blank.yaml')), 'return to the picker without persisting a blank profile')
+        await system.createBlankPortableConfig(path.join(folder, 'blank.yaml'))
         assert.deepEqual(yaml.load(fs.readFileSync(path.join(folder, 'blank.yaml'), 'utf8')), { version: 8 })
+        await assert.rejects(system.createBlankPortableConfig(originalFile))
+        const working = path.join(folder, 'environment-working.yaml')
+        assert.deepEqual(system.installedSources(originalFile, fs.existsSync), [originalFile])
+        fs.writeFileSync(working, yaml.dump({ ...fixture().config, recentProfileIds: ['ssh:alpha'], configSync: { auto: true } }))
+        assert.deepEqual(system.installedSources(originalFile, fs.existsSync), [working, originalFile])
+        const restored = path.join(folder, 'restored.yaml')
+        await system.offerSystemCopy(working, restored, async () => true)
+        const saved = yaml.load(fs.readFileSync(restored, 'utf8'))
+        assert.deepEqual(saved.recentProfileIds, ['ssh:alpha'])
+        assert.deepEqual(saved.groups, fixture().config.groups)
+        assert.equal(saved.configSync, undefined)
+        fs.writeFileSync(working, 'unrelated: true\n')
+        await assert.rejects(system.offerSystemCopy(working, path.join(folder, 'reject.yaml'), async () => true))
+        assert(!fs.existsSync(path.join(folder, 'reject.yaml')))
     } finally { fs.rmSync(folder, { recursive: true, force: true }) }
     const before = disk
     await config.withEncryptedSnapshot(async current => {
@@ -361,10 +377,21 @@ test('library UI tracks Work/Personal, newest edits, restart, rollback, safe swi
         dialog: { showMessageBox: async () => ({ response: 1 }),
             showSaveDialog: async () => ({ canceled: cancelBackup, filePath: file }) },
     }
-    const create = () => new defs.LibrarySettingsComponent(cfg, { pendingTransferNames: () => pending, getConfigPath: () => path.join(folder, 'config.yaml'), getAppVersion: () => 'test' }, {}, electron, app, { relaunch: () => { restartCount++ } })
+    const create = () => new defs.LibrarySettingsComponent(cfg, { pendingTransferNames: () => pending, getConfigPath: () => path.join(folder, 'config.yaml'), getSystemConfigPath: () => path.join(folder, 'config.yaml'), getAppVersion: () => 'test' }, {}, electron, app, { relaunch: () => { restartCount++ } })
     let ui = create()
     try {
         ui.pass = ui.repeat = pass; await ui.run('create')
+        const old = path.join(folder, 'old.yaml')
+        fs.writeFileSync(old, 'version: 8\n')
+        cfg.readSystemSnapshot = async () => fixture()
+        electron.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [old] })
+        await ui.run('import-config')
+        assert.equal(ui.rows.length, 1, ui.status)
+        assert.equal(ui.rows[0].profiles, 2)
+        assert.equal(restartCount, 0); assert.equal(change, false)
+        assert.equal(fs.readFileSync(old, 'utf8'), 'version: 8\n')
+        assert.equal(fs.readFileSync(ui.currentPath, 'utf8'), 'synthetic')
+        await ui.run('delete', ui.rows[0].id)
         ui.name = 'Office'; await ui.run('capture')
         assert.equal(ui.rows.length, 1, ui.status)
         const id = ui.rows[0].id

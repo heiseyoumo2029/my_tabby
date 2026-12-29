@@ -1,5 +1,5 @@
 import { promises as fs } from 'fs'
-import { relative } from 'path'
+import { dirname, join, relative } from 'path'
 import * as yaml from 'js-yaml'
 import type { ConfigService } from 'tabby-core'
 import { BackupError, check, maxLibraryPacket, seal } from './envelope'
@@ -22,25 +22,34 @@ export async function systemFile (file: string): Promise<Buffer|null> {
 function parse (data: Buffer): any {
     const config: any = yaml.load(data.toString('utf8'))
     check(config && typeof config === 'object' && !Array.isArray(config) &&
-        (!config.encrypted || config.vault) && (!config.version || Number.isInteger(config.version) && config.version <= 8),
-    'system 配置无效或版本过新。')
+        (config.version == null || Number.isInteger(config.version) && config.version >= 0 && config.version <= 8) &&
+        (config.encrypted ? config.vault && typeof config.vault.contents === 'string' :
+            config.version != null || config.terminal || config.ssh || Array.isArray(config.profiles)) &&
+        (config.profiles == null || Array.isArray(config.profiles)) && (config.groups == null || Array.isArray(config.groups)),
+    'Tabby 配置无效或版本过新。')
     return config
 }
 
-// Preview bootstrap only. Existing portable data always wins, including a
-// previously saved blank config. Never migrate another library's owner or sync account.
+// Match the installed app's startup order without changing the system write target.
+export function installedSources (system: string, exists: (file: string) => boolean): string[] {
+    return [join(dirname(system), 'environment-working.yaml'), system].filter(file => exists(file))
+}
+
+export async function createBlankPortableConfig (local: string): Promise<void> {
+    await commitLibrary(local, null, Buffer.from('version: 8\n'))
+}
+
+// Existing portable data always wins, including a previously saved blank config.
+// Never migrate another library's owner or sync account.
 export async function offerSystemCopy (source: string, local: string, ask: (detail: string) => Promise<boolean>): Promise<void> {
     if (!relative(source, local) || await systemFile(local)) { return }
     const data = await systemFile(source)
-    if (!data) { return }
+    check(data, '未找到旧配置，请重新选择。')
     const wrapper = parse(data)
     const warning = wrapper.encrypted ? '副本沿用原 Vault 口令。' : '原配置未整体加密，便携工作副本也将以原格式保存，请妥善保管。'
-    const yes = await ask(source + '\n将整套配置和 Vault 复制到本包 data，原文件不变。配置可能含启动命令。' + warning +
+    const yes = await ask(source + '\n将整套配置和 Vault 复制到本包 data，原文件不变。配置可能含启动命令，请仅加载可信来源。' + warning +
         '\n不复制同步账号、配置库和运行中的标签。')
-    if (!yes) {
-        await commitLibrary(local, null, Buffer.from('version: 8\n'))
-        return
-    }
+    if (!yes) { return }
     delete wrapper.configSync
     delete wrapper.managedEnvironmentId
     delete wrapper.managedTabRecovery

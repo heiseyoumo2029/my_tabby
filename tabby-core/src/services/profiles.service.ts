@@ -359,6 +359,31 @@ export class ProfilesService {
         return [...new Set(ids)].map(id => stored.get(id)).filter((p): p is PartialProfile<Profile> => !!p).slice(0, this.recentLimit)
     }
 
+    // Only invoked after explicit confirmation. Never use a cached profile as
+    // a launch target or copy its connection options into the current config.
+    async restoreLegacyRecentIds (raw: string): Promise<number> {
+        if (this.config.activeEnvironmentId || !this.recentLimit || raw.length > 4 * 1024 * 1024) { return 0 }
+        let entries: unknown
+        try { entries = JSON.parse(raw) } catch { return 0 }
+        if (!Array.isArray(entries)) { return 0 }
+        const saved = new Set(this.config.store.profiles.map(p => p.id))
+        const ids = new Set(this.getRecentProfiles().map(p => p.id!))
+        const initial = ids.size
+        for (const entry of entries) {
+            if (ids.size >= this.recentLimit) { break }
+            if (typeof entry?.id === 'string' && entry.id && saved.has(entry.id)) { ids.add(entry.id) }
+        }
+        if (ids.size === initial) { return 0 }
+        const previous = this.config.store.recentProfileIds
+        const updated = [...ids]
+        this.config.store.recentProfileIds = updated
+        try { await this.config.save() } catch (e) {
+            if (this.config.store.recentProfileIds === updated) { this.config.store.recentProfileIds = previous }
+            throw e
+        }
+        return ids.size - initial
+    }
+
     async quickConnect (query: string): Promise<PartialProfile<Profile>|null> {
         for (const provider of this.getProviders()) {
             if (provider instanceof QuickConnectProfileProvider) {

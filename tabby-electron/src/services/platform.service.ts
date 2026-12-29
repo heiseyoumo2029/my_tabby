@@ -10,7 +10,7 @@ import { ElectronService } from '../services/electron.service'
 import { ElectronHostWindow } from './hostWindow.service'
 import { ShellIntegrationService } from './shellIntegration.service'
 import { ElectronHostAppService } from './hostApp.service'
-import { offerSystemCopy } from '../backup/system'
+import { createBlankPortableConfig, installedSources, offerSystemCopy } from '../backup/system'
 import { configPath, systemConfigPath } from '../../../app/lib/config'
 const fontManager = require('fontmanager-redux') // eslint-disable-line
 
@@ -146,15 +146,52 @@ export class ElectronPlatformService extends PlatformService {
         await this.shellIntegration.remove()
     }
 
-    async loadConfig (): Promise<string> {
-        if (!fsSync.existsSync(this.configPath) && fsSync.existsSync(path.join(path.dirname(this.configPath), 'portable-preview'))) {
-            await offerSystemCopy(systemConfigPath, this.configPath, async message =>
-                (await this.electron.dialog.showMessageBox({
-                    type: 'question', message: '检测到已有 Tabby 配置：system', detail: message,
-                    buttons: ['加载独立副本', '使用空白配置'], defaultId: 0, cancelId: 1,
-                })).response === 0).catch(async () => {
-                await this.electron.dialog.showMessageBox({ type: 'warning', message: '无法加载 system，原文件未修改。可在「我的配置库」中重试。', buttons: ['确定'] })
+    private async choosePortableConfig (): Promise<void> {
+        const dialog = this.electron.dialog
+        while (!fsSync.existsSync(this.configPath)) {
+            const sources = installedSources(systemConfigPath, fsSync.existsSync)
+            const buttons = sources.map(file => file === systemConfigPath ? '原版 system' : '安装版当前工作副本')
+            const { response } = await dialog.showMessageBox({
+                type: 'question', message: '首次使用此便携目录：从哪里加载配置？',
+                detail: [...sources, '旧便携版：选择原目录中的 data/config.yaml。不会覆盖原文件或迁移会话。'].join('\n'),
+                buttons: [...buttons, '选择旧配置文件…', '使用空白配置', '退出'],
+                defaultId: 0, cancelId: sources.length + 2,
             })
+            if (response === sources.length + 2) { this.quit(); return }
+            let source = sources[response]
+            if (response === sources.length) {
+                const choice = await dialog.showOpenDialog({
+                    title: '选择可信的旧版 Tabby 配置', properties: ['openFile'],
+                    filters: [{ name: 'Tabby config', extensions: ['yaml', 'yml'] }],
+                })
+                if (choice.canceled || !choice.filePaths.length) { continue }
+                source = choice.filePaths[0]
+            }
+            try {
+                if (!source) {
+                    await createBlankPortableConfig(this.configPath)
+                    return
+                }
+                await offerSystemCopy(source, this.configPath, async detail =>
+                    (await dialog.showMessageBox({
+                        type: 'question', message: '加载此配置的独立副本？', detail,
+                        buttons: ['加载独立副本', '返回'], defaultId: 0, cancelId: 1,
+                    })).response === 0)
+            } catch {
+                if (fsSync.existsSync(this.configPath)) { return }
+                const result = await dialog.showMessageBox({
+                    type: 'warning', message: '无法创建配置。请检查源文件格式、版本和目录权限。原文件未修改。',
+                    buttons: ['重新选择', '退出'], cancelId: 1,
+                })
+                if (result.response === 1) { this.quit(); return }
+            }
+        }
+    }
+
+    async loadConfig (): Promise<string> {
+        if (!fsSync.existsSync(this.configPath) && path.relative(systemConfigPath, this.configPath)) {
+            const portable = path.join(path.dirname(this.electron.app.getPath('exe')), 'data', 'config.yaml')
+            if (!path.relative(portable, this.configPath)) { await this.choosePortableConfig() }
         }
         return fsSync.existsSync(this.configPath) ? fs.readFile(this.configPath, 'utf8') : ''
     }

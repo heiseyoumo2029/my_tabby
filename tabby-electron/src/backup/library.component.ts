@@ -15,7 +15,7 @@ import { checkpoint, prepareSwitch, workingCopy } from './environments'
 import { readSystem, replaceSystem } from './system'
 import { dav, replaceCondition } from './webdav'
 
-type Action = 'system-copy' | 'system-load' | 'system-write' | 'unlock' | 'create' | 'capture' | 'load-one' | 'load-all' | 'export-all' | 'export-one' | 'rename' | 'delete' | 'apply' | 'upload' | 'download' | 'clone' | 'blank' | 'switch' | 'checkpoint' | 'refresh' | 'clear-legacy' | 'detach'
+type Action = 'restore-recent' | 'import-config' | 'system-copy' | 'system-load' | 'system-write' | 'unlock' | 'create' | 'capture' | 'load-one' | 'load-all' | 'export-all' | 'export-one' | 'rename' | 'delete' | 'apply' | 'upload' | 'download' | 'clone' | 'blank' | 'switch' | 'checkpoint' | 'refresh' | 'clear-legacy' | 'detach'
 type Ext = 'tabbylib' | 'tabbyenc'
 const filters = (ext: Ext) => [{ name: 'Tabby encrypted file', extensions: [ext] }]
 const idleMs = 5 * 60 * 1000
@@ -35,21 +35,25 @@ function summary (entry: LibraryEntry) {
     host: { class: 'content-box', '(keydown)': 'touch()', '(pointerdown)': 'touch()' },
     template: `
         <h3>我的配置库</h3>
+        <div class="text-break text-muted">当前配置：{{ currentPath }}</div>
+        <div class="text-break text-muted mb-2">本机库：{{ libraryPath }}</div>
         <p>连接、分组、外观、快捷键、插件设置和 Vault 作为一套环境切换。日常修改保存到当前环境；切换前会把它写回配置库。</p>
         <fieldset [disabled]="busy">
-                <button *ngIf="legacyHistory" class="btn btn-secondary mb-2" (click)="run('clear-legacy')">清除旧版全局最近连接</button>
+            <button *ngIf="legacyHistory && !owner" class="btn btn-secondary me-2 mb-2" (click)="run('restore-recent')">恢复旧版最近连接</button>
+            <button *ngIf="legacyHistory" class="btn btn-secondary mb-2" (click)="run('clear-legacy')">清除旧版全局最近连接</button>
             <article class="border rounded p-2 mb-3" *ngIf="systemPath">
                 <strong>system</strong> · 本机原版 Tabby
                 <span class="badge bg-primary" *ngIf="directSystem">直接使用中</span>
                 <span class="badge bg-primary" *ngIf="config.isSystemCopy">已加载工作副本</span>
                 <div class="text-break text-muted">{{systemPath}}</div>
-                <small *ngIf="!opened">解锁或创建本机库后，可从原文件读取、复制或覆盖。system 不随整库导出。</small>
+                <small *ngIf="!opened">解锁或创建本机库后，可复制 system，也可选择旧版 data/config.yaml 导入。system 不随整库导出。</small>
                 <ng-container *ngIf="opened">
                     <p class="mb-1">读取时使用原版 Vault 口令；原版没有 Vault 时留空。切换前请启用本机 Vault 的「加密配置」。</p>
-                    <input class="form-control mb-1" type="password" aria-label="system Vault 口令" autocomplete="off" maxlength="1024" placeholder="system Vault 口令" [(ngModel)]="systemPass">
+                    <input class="form-control mb-1" type="password" aria-label="system 或旧配置 Vault 口令" autocomplete="off" maxlength="1024" placeholder="system 或旧配置 Vault 口令" [(ngModel)]="systemPass">
                     <input class="form-control mb-2" type="password" aria-label="确认新 system 口令" autocomplete="new-password" maxlength="1024" placeholder="仅覆盖无 Vault 的 system 时：再次输入新口令" [(ngModel)]="systemRepeat">
                     <button class="btn btn-sm btn-primary me-1" [disabled]="directSystem" (click)="run('system-load')">切换到 system 工作副本</button>
                     <button class="btn btn-sm btn-secondary me-1" (click)="run('system-copy')">复制到本机库</button>
+                    <button class="btn btn-sm btn-secondary me-1" (click)="run('import-config')">导入旧版配置文件…</button>
                     <button class="btn btn-sm btn-outline-danger" *ngIf="!directSystem" (click)="run('system-write')">用当前配置覆盖 system…</button>
                     <small class="d-block mt-1">副本使用下方环境名称，留空则自动命名。覆盖前请退出原版 Tabby；将先保存加密回退文件。</small>
                 </ng-container>
@@ -156,6 +160,8 @@ export class LibrarySettingsComponent implements OnDestroy {
     get opened (): boolean { return this.packet !== null }
 
     get owner (): string | null { return this.config.activeEnvironmentId }
+    get currentPath (): string { return this.platform.getConfigPath() ?? '' }
+    get libraryPath (): string { return this.currentPath ? this.localPath() : '' }
     get systemPath (): string { return this.platform.getSystemConfigPath?.() ?? '' }
     get directSystem (): boolean { return !!this.systemPath && !relative(this.systemPath, this.platform.getConfigPath() ?? '') }
     get activeName (): string {
@@ -331,15 +337,26 @@ export class LibrarySettingsComponent implements OnDestroy {
         await this.compare(lib, false)
     }
 
-    private async systemAction (action: 'system-copy'|'system-load'|'system-write', lib: Library) {
-        const file = this.systemPath
+    private async systemAction (action: 'import-config'|'system-copy'|'system-load'|'system-write', lib: Library) {
+        let file = this.systemPath
         const owner = this.owner
-        check(file && (action === 'system-copy' || !this.directSystem), '当前直接使用 system，请先创建并使用本机副本。')
+        const copyOnly = action === 'system-copy' || action === 'import-config'
+        check(file && (copyOnly || !this.directSystem), '当前直接使用 system，请先创建并使用本机副本。')
+        if (action === 'import-config') {
+            const choice = await this.electron.dialog.showOpenDialog({
+                title: '选择可信的旧版 config.yaml 或 environment-working.yaml',
+                filters: [{ name: 'Tabby config', extensions: ['yaml', 'yml'] }], properties: ['openFile'],
+            })
+            check(!choice.canceled && choice.filePaths.length === 1, '已取消。')
+            this.active()
+            file = choice.filePaths[0]
+        }
         const original = await readSystem(file, this.config, this.systemPass)
         const info = file + '\n' + (original.snapshot.config.profiles?.length ?? 0) + ' 个连接，' + original.snapshot.secrets.length + ' 条 Vault 记录。'
-        if (action === 'system-copy') {
-            const copy = newEntry(this.name.trim() || 'system 副本 ' + new Date().toISOString(), original.snapshot, '本机 system')
-            await this.confirm('复制 system 到加密本机库？', info + '\n将创建「' + copy.name + '」。不切换，不修改原文件。')
+        if (copyOnly) {
+            const label = action === 'import-config' ? '旧版配置' : 'system'
+            const copy = newEntry(this.name.trim() || label + ' 副本 ' + new Date().toISOString(), original.snapshot, '本机 ' + label)
+            await this.confirm('复制' + label + '到加密本机库？', info + '\n将创建「' + copy.name + '」。不切换，不修改原文件。配置可能含启动命令，请仅导入可信文件。')
             lib.entries.push(copy)
             await this.write(lib, this.sessionPass, [copy.id])
             this.name = ''
@@ -392,6 +409,12 @@ export class LibrarySettingsComponent implements OnDestroy {
         this.checklist = ''
         this.offerTransfers = false
         try {
+            if (action === 'restore-recent') {
+                await this.confirm('恢复旧版最近连接？', '只补入当前已保存连接的 ID，不读取旧连接参数用于连接，不导入临时连接，不清除原记录。')
+                const count = await this.profiles.restoreLegacyRecentIds(window.localStorage.getItem('recentProfiles') ?? '[]')
+                this.status = count ? '已恢复 ' + count + ' 条最近连接。' : '没有可补入的连接，请检查已保存连接和最近记录数量上限。'
+                return
+            }
             if (action === 'clear-legacy') {
                 await this.confirm('清除旧版全局最近连接？', '不查看或导入旧记录，不删除连接配置或当前环境的最近记录。')
                 window.localStorage.removeItem('recentProfiles')
@@ -425,7 +448,7 @@ export class LibrarySettingsComponent implements OnDestroy {
             this.active()
             let lib = await openLibrary(data, this.sessionPass)
             this.active()
-            if (action === 'system-copy' || action === 'system-load' || action === 'system-write') {
+            if (action === 'import-config' || action === 'system-copy' || action === 'system-load' || action === 'system-write') {
                 await this.systemAction(action, lib)
                 return
             }

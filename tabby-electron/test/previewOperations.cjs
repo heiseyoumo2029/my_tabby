@@ -32,6 +32,15 @@ test('recent history resolves saved identities in the active environment only', 
     config.store.recentProfileIds = []
     await svc.launchProfile(p)
     assert.deepEqual(config.store.recentProfileIds, [])
+    const legacy = JSON.stringify([p, p, { id: 'deleted' }, { options: p.options }])
+    config.store.profiles = [{ id: p.id, name: 'new settings' }]
+    assert.equal(await svc.restoreLegacyRecentIds(legacy), 0, 'no cross-environment import')
+    config.activeEnvironmentId = null
+    assert.equal(await svc.restoreLegacyRecentIds('invalid'), 0)
+    assert.equal(await svc.restoreLegacyRecentIds(legacy), 1)
+    assert.deepEqual(config.store.recentProfileIds, [p.id])
+    assert.deepEqual(svc.getRecentProfiles(), config.store.profiles)
+    assert.equal(await svc.restoreLegacyRecentIds(legacy), 0)
 })
 
 test('preflight tracks finalization, cancellation cleanup, and completed tasks', async () => {
