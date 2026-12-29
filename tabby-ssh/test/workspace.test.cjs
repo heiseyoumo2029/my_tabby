@@ -15,6 +15,23 @@ function load (file, imports = {}) {
 }
 
 async function main () {
+    const source = fs.readFileSync('tabby-ssh/src/components/sshSettingsTab.component.ts', 'utf8')
+    const tree = ts.createSourceFile('settings.ts', source, ts.ScriptTarget.Latest, true)
+    const settings = tree.statements.find(n => ts.isClassDeclaration(n) && n.name.text === 'SSHSettingsTabComponent')
+    const members = ['preset', 'selectTheme'].map(k => settings.members.find(m => m.name?.getText(tree) === k).getText(tree)).join('\n')
+    const presetUI = vm.runInNewContext(ts.transpileModule('new (class { ' + members + ' })()', {
+        compilerOptions: { target: ts.ScriptTarget.ES2020 },
+    }).outputText)
+    assert.equal(presetUI.preset.theme, 'classic')
+    presetUI.preset.position = 'bottom'
+    presetUI.selectTheme('original')
+    assert.deepEqual({ ...presetUI.preset }, { theme: 'original', labels: 'directory', position: 'top', processColors: true, base: false, reload: false })
+    presetUI.preset.base = true
+    presetUI.selectTheme('classic')
+    assert.equal(presetUI.preset.position, 'bottom')
+    assert.equal(presetUI.preset.base, false)
+    assert.equal(presetUI.preset.labels, 'process')
+
     const md = load('tabby-ssh/src/session/recentMarkdown.ts', { path: require('node:path') })
     const candidates = (text, selected) => Array.from(md.markdownCandidates(text, selected))
     assert.deepEqual(candidates('点击阅读 BROWSER_ARCHITECTURE.md'), ['BROWSER_ARCHITECTURE.md'])

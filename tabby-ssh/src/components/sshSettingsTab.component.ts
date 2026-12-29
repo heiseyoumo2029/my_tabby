@@ -25,6 +25,20 @@ export class SSHSettingsTabComponent implements OnDestroy {
     defaultX11Display: string
     themes = tmuxThemes
     preset: TmuxPresetOptions = { theme: 'classic', labels: 'process', position: 'top', processColors: true, reload: false, base: false }
+    private beforeOriginal?: TmuxPresetOptions
+
+    selectTheme (theme: string): void {
+        if (theme === this.preset.theme) { return }
+        if (theme === 'original') {
+            this.beforeOriginal = this.preset
+            this.preset = { ...this.preset, theme, labels: 'directory', processColors: true, position: 'top', base: false }
+        } else {
+            // Never carry Original's opt-in key bindings back to another theme.
+            this.preset = { ...(this.beforeOriginal ?? this.preset), theme, reload: this.preset.reload }
+            this.beforeOriginal = undefined
+        }
+    }
+
     targets: PresetTarget[] = []
     busy = false
     private disposed = false
@@ -91,8 +105,9 @@ export class SSHSettingsTabComponent implements OnDestroy {
             const result = await this.platform.showMessageBox({
                 type: 'warning', message: action === 'install' ? '应用 tmux 预设到所选 SSH 用户？' : '从所选 SSH 用户的主配置移除托管行？',
                 detail: targets.map(t => t.label + '：' + t.result).join('\n') + '\n' + (action === 'remove' ? '不删除备份，不终止或重载现有会话。' :
-                    `${options.theme} / ${options.labels} / ${options.position}；${options.reload ? '现在刷新外观（影响该 socket 的所有客户端）' : '下次启动 tmux 服务时生效'}。备份已有主配置。` +
-                    (options.base ? '新服务还将采用来源机的鼠标、分屏、导航、调整大小等设置。' : '不接管快捷键。')),
+                    `${this.themes.find(t => t.id === options.theme)?.name ?? options.theme} / ${options.labels} / ${options.position}；${options.reload ? '现在刷新外观（影响该 socket 的所有客户端）' : '下次启动 tmux 服务时生效'}。备份已有主配置。` +
+                    (options.base ? '新服务还将采用来源机的鼠标、分屏、导航、调整大小等设置。' : '不接管快捷键。') +
+                    (options.base && options.theme === 'original' ? '将绑定前缀键 + r 重新加载目标机主配置。' : '')),
                 buttons: ['取消', '确认'], defaultId: 0, cancelId: 0,
             })
             if (result.response !== 1 || this.disposed) { return }

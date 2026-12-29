@@ -15,6 +15,7 @@ assets = {p: (src / p).read_text() for p in ('mg-window-label', 'window-labels.c
 assets['source-machine.tmux.conf'] = (here / 'tmux-presets/source-machine.tmux.conf').read_text()
 themes = json.loads((here / 'tmux-presets/themes.json').read_text())
 assert all(len(t['ansi']) == 16 for t in themes)
+assert {'original', 'classic'} <= {t['id'] for t in themes}
 with tempfile.TemporaryDirectory() as temp:
     home = Path(temp) / 'home with space'
     home.mkdir()
@@ -53,6 +54,48 @@ with tempfile.TemporaryDirectory() as temp:
         assert any(p.read_bytes() == baseline for p in root.glob('before-*'))
         assert '已刷新' in deploy() and main.read_bytes() == before
         assert len(list(root.glob('before-*'))) == 1
+        # Original is a separate indexed-color overlay, not Classic with a new name.
+        tmux('set-window-option', '-g', 'window-style', 'fg=colour123')
+        tmux('set-window-option', '-g', 'window-active-style', 'fg=colour124')
+        tmux('set-option', '-g', 'message-command-style', 'fg=colour125')
+        keys = tmux('list-keys', '-T', 'prefix')
+        assert '已刷新' in deploy(theme='original')
+        assert tmux('show-options', '-gv', 'mouse') == 'off'
+        assert tmux('list-keys', '-T', 'prefix') == keys
+        assert tmux('show-options', '-gv', '@mg-show-dir') == '1'
+        assert tmux('show-options', '-gv', '@mg-enable-colors') == '1'
+        assert '@mg-label-name' in tmux('show-window-options', '-gv', 'window-status-format')
+        for key, expected in {
+            'status-style': 'bg=colour236,fg=colour255',
+            'window-status-style': 'fg=colour51,bg=colour236',
+            'window-status-current-style': 'fg=colour255,bg=colour24',
+            'pane-border-style': 'fg=colour238',
+            'pane-active-border-style': 'fg=colour39',
+            'message-style': 'bg=colour232,fg=colour255',
+            'message-command-style': 'bg=colour232,fg=colour255',
+            'mode-style': 'bg=colour144,fg=black',
+            'window-active-style': 'fg=colour250',
+            'window-style': 'fg=colour250',
+        }.items():
+            show = 'show-window-options' if key.startswith(('window-', 'pane-', 'mode-')) else 'show-options'
+            value = tmux(show, '-gv', key)
+            assert set(value.split(',')) == set(expected.split(',')), (key, value)
+        assert deploy(theme='original', action='preview-install', reload=False)['skip']
+        assert '已刷新' in deploy(theme='original', processColors=False, labels='process')
+        assert tmux('show-options', '-gv', '@mg-enable-colors') == '0'
+        assert tmux('show-options', '-gv', '@mg-show-dir') == '0'
+        assert '已刷新' in deploy(theme='classic')
+        assert main.read_bytes() == before
+        assert tmux('show-window-options', '-gv', 'window-style') == 'fg=colour123'
+        assert tmux('show-window-options', '-gv', 'window-active-style') == 'fg=colour124'
+        assert tmux('show-options', '-gv', 'message-command-style') == 'fg=colour125'
+        assert '基础键位' in deploy(theme='original', base=True, action='preview-install')['message']
+        deploy(theme='original', base=True, reload=False)
+        tmux('source-file', str(main))
+        assert tmux('show-options', '-gv', 'mouse') == 'on'
+        bindings = tmux('list-keys', '-T', 'prefix')
+        for binding in ('split-window -h -c', 'split-window -v -c', 'select-pane -D', 'resize-pane -L 5', 'Config reloaded..'):
+            assert binding in bindings, binding
         for t in themes:
             assert '已刷新' in deploy(theme=t['id'], labels='name', position='bottom', base=True)
             assert tmux('show-options', '-gv', 'status-position') == 'bottom'
@@ -75,8 +118,10 @@ with tempfile.TemporaryDirectory() as temp:
         xdg = home / '.config/tmux/tmux.conf'
         xdg.parent.mkdir(parents=True)
         xdg.write_bytes(baseline)
-        deploy(reload=False)
+        deploy(theme='original', base=True, reload=False)
         assert b'# tabby-preset-v1' in xdg.read_bytes() and not main.exists()
+        tmux('source-file', str(xdg))
+        assert '/tmux/tmux.conf' in tmux('list-keys', '-T', 'prefix')
         deploy(action='remove')
         assert xdg.read_bytes() == baseline
     finally:

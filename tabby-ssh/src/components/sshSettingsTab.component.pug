@@ -83,8 +83,9 @@ p.text-muted 只更改远端 tmux。要搭配本机颜色，请在「Color schem
 fieldset([disabled]='busy')
     .form-line
         label.header(for='tmux-theme') 配色
-        select#tmux-theme.form-control([(ngModel)]='preset.theme')
+        select#tmux-theme.form-control([ngModel]='preset.theme', (ngModelChange)='selectTheme($event)')
             option(*ngFor='let t of themes', [value]='t.id') {{t.name}}
+    p.text-muted(*ngIf='preset.theme === "original"') DBDS Original 使用来源机的 256 色样式，默认顶栏、进程着色和目录名。要同步鼠标和快捷键（含前缀键 + r 重载主配置），请勾选下方「同时导入来源机…」。
     .form-line
         label.header(for='tmux-labels') 窗口标签
         select#tmux-labels.form-control([(ngModel)]='preset.labels')

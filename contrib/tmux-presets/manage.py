@@ -28,7 +28,43 @@ def read_config(path):
     return path.read_bytes()
 
 
-def build_files(req):
+# Only these styles may enter the live appearance layer. Bindings, mouse and
+# terminal capabilities belong to active.conf and require a separate opt-in.
+ORIGINAL_STYLES = {
+    'pane-active-border-style', 'pane-border-style', 'message-style', 'message-command-style',
+    'mode-style', 'status-style', 'window-status-style', 'window-status-current-style',
+    'window-active-style', 'window-style',
+}
+ORIGINAL_ONLY = ('message-command-style', 'window-active-style', 'window-style')
+
+
+def original_layers(source, main, pos, base):
+    styles = {}
+    startup = []
+    for line in source.splitlines():
+        style = re.fullmatch(r'(?:set|setw) -g ([a-z-]+-style) ([a-z0-9,=]+)', line)
+        if style and style[1] in ORIGINAL_STYLES:
+            styles[style[1]] = line
+        elif line.startswith('bind r '):
+            # Fixed tmux arguments only, never interpolate an arbitrary user path.
+            if main.name == 'tmux.conf':
+                xdg = '"$XDG_CONFIG_HOME/tmux/tmux.conf"' if os.getenv('XDG_CONFIG_HOME') else '~/.config/tmux/tmux.conf'
+                line = line.replace('~/.tmux.conf', xdg)
+            startup.append(line)
+        elif line.startswith(('bind ', 'set -g mouse ', 'set -g default-terminal ', 'set -ga terminal-overrides ')):
+            startup.append(line)
+    if set(styles) != ORIGINAL_STYLES:
+        raise ValueError('DBDS Original 来源样式不完整')
+    lines = ['set -g status on', 'set -g status-position ' + pos]
+    # Other presets don't set these three styles. Capture once per server so
+    # switching back restores the user's styles rather than leaving ours behind.
+    for key in ORIGINAL_ONLY:
+        lines.append("set -oqgF @tabby-before-%s '#{%s}'" % (key, key))
+    lines.extend(styles.values())
+    return lines, '\n'.join(startup) + '\n' if base else ''
+
+
+def build_files(req, main):
     files = {k: v.replace('\r\n', '\n') for k, v in req['assets'].items()}
     if set(files) != NAMES:
         raise ValueError('资源清单不匹配')
@@ -50,6 +86,13 @@ def build_files(req):
         'set -g message-style "bg=%s,fg=%s"' % (ac, hi),
         'set -g mode-style "bg=%s,fg=%s"' % (edge, bg),
     ]
+    original = files.pop('source-machine.tmux.conf')
+    header = ''
+    if t['id'] == 'original':
+        lines, header = original_layers(original, main, pos, req.get('base') is True)
+    elif req.get('base') is True:
+        header = '\n'.join(line for line in original.splitlines()
+                           if not line.startswith(('source-file ', 'bind r '))) + '\n'
     # Take the original status-right only once, including when switching presets.
     lines.append("set -oqgF @mg-base-status-right '#{status-right}'")
     if mode == 'name':
@@ -61,13 +104,6 @@ def build_files(req):
         lines.extend(['set -g @mg-show-dir %d' % (mode == 'directory'),
                       'set -g @mg-enable-colors %d' % (req['processColors'] is True)])
     files['appearance.conf'] = '\n'.join(lines) + '\n'
-    # Ship the reviewed base as an opt-in layer. Do not source the legacy paths
-    # or rebind reload to ~/.tmux.conf (the target may use XDG instead).
-    original = files.pop('source-machine.tmux.conf')
-    header = ''
-    if req.get('base') is True:
-        header = '\n'.join(line for line in original.splitlines()
-                           if not line.startswith(('source-file ', 'bind r '))) + '\n'
     files['active.conf'] = header + 'source-file ~/' + ROOT + '/@VERSION@/appearance.conf\n'
     version = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
     files['active.conf'] = files['active.conf'].replace('@VERSION@', version)
@@ -135,7 +171,7 @@ def apply(req):
             canonical = {k: v.replace(prior, '@VERSION@') if k in ('active.conf', 'appearance.conf') else v for k, v in previous.items()}
             if hashlib.sha256(json.dumps(canonical, sort_keys=True).encode()).hexdigest() != prior:
                 raise ValueError('托管版本已手改，不自动覆盖；请先备份并手动合并')
-        version, files = build_files(req) if action == 'install' else ('', {})
+        version, files = build_files(req, main) if action == 'install' else ('', {})
         changed = prior != version
         if action == 'remove':
             detail = '移除持久引用，运行中的服务不变' if changed else '无托管行，跳过'
@@ -150,7 +186,8 @@ def apply(req):
                 if any('style ' in line and '@mg' not in line for line in different): fields.append('颜色')
                 if any('status-position' in line for line in different): fields.append('位置')
                 if any('@mg' in line or 'window-status-format' in line for line in different): fields.append('标签')
-                if ('set -g mouse on' in previous.get('active.conf', '')) != req.get('base', False): fields.append('基础键位')
+                if any(line.startswith(('bind ', 'set -g mouse ')) for line in
+                       rows(previous.get('active.conf', '')) ^ rows(files['active.conf'])): fields.append('基础键位')
                 detail += '：' + '、'.join(fields or ['资源文件'])
             detail += '；' + ('请求刷新所选 socket 的外观' if req['reload'] else '不改运行中的服务')
         token = hashlib.sha256(json.dumps([str(main), old is None, hashlib.sha256(raw).hexdigest(), action, version, req.get('socket'), req.get('reload')]).encode()).hexdigest()
@@ -179,7 +216,7 @@ def apply(req):
         if action == 'remove' and not matches:
             return '未发现托管行，配置未改动'
         if action == 'install':
-            version, files = build_files(req)
+            version, files = build_files(req, main)
             overlay = install_version(root, version, files)
             line = ('source-file ~/%s/%s/active.conf # tabby-preset-v1' % (ROOT, version)).encode()
             new = REF.sub(line, raw) if matches else raw + (b'\n' if raw and not raw.endswith(b'\n') else b'') + line + b'\n'
@@ -215,7 +252,13 @@ def apply(req):
             cmd = ['tmux'] + (['-S', socket] if socket else [])
             try:
                 if subprocess.run(cmd + ['list-sessions'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3).returncode == 0:
-                    subprocess.run(cmd + ['source-file', str(overlay.with_name('appearance.conf'))], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=4, check=True)
+                    refresh = ['source-file', str(overlay.with_name('appearance.conf'))]
+                    if req['theme'] != 'original':
+                        for key in ORIGINAL_ONLY:
+                            saved = '@tabby-before-' + key
+                            refresh.extend([';', 'if-shell', '-F', '#{' + saved + '}',
+                                            "set -gF %s '#{%s}' ; set -gu %s" % (key, saved, saved)])
+                    subprocess.run(cmd + refresh, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=4, check=True)
                     return result + '；已刷新所选服务的外观'
             except (OSError, subprocess.SubprocessError):
                 return result + '；刷新失败，下次启动时生效'
