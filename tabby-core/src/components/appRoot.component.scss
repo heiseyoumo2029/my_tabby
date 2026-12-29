@@ -224,3 +224,14 @@ hotkey-hint {
     text-align: center;
     font-weight: bold;
 }
+
+.window { flex: 1 1 0; min-height: 0; }
+.transfer-dock {
+    display: block;
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: 28vh;
+    overflow: auto;
+    background: var(--theme-bg-more-2);
+    border-top: 1px solid var(--bs-border-color, #777);
+}

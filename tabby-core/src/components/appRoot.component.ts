@@ -169,10 +169,10 @@ export class AppRootComponent {
             this.app.emitTabDragEnded()
         })
 
-        platform.viewTransfers$.subscribe(() => this.activeTransfersDropdown?.open())
+        platform.viewTransfers$.subscribe(() => this.showTransfers())
         platform.fileTransferStarted$.subscribe(transfer => {
             this.activeTransfers.push(transfer)
-            this.activeTransfersDropdown.open()
+            this.showTransfers()
         })
 
         config.ready$.toPromise().then(async () => {
@@ -243,10 +243,19 @@ export class AppRootComponent {
         this.app.moveTabToIndex(tab, event.currentIndex)
     }
 
-    onTransfersChange () {
-        if (this.activeTransfers.length === 0) {
-            this.activeTransfersDropdown.close()
-        }
+    showTransfers (): void {
+        if (!this.config.store.appearance.pinTransfers) { this.activeTransfersDropdown?.open() }
+    }
+
+    setTransfersPinned (pinned: boolean): void {
+        this.activeTransfersDropdown?.close()
+        this.config.store.appearance.pinTransfers = pinned
+        this.config.save()
+    }
+
+    onTransfersChange (transfers: FileTransfer[]): void {
+        this.activeTransfers = transfers
+        if (!transfers.length) { this.activeTransfersDropdown?.close() }
     }
 
     @HostBinding('class.vibrant') get isVibrant () {

@@ -86,6 +86,7 @@ jobs:
           if ! kill -0 "$sshd_pid" 2>/dev/null; then cat "$RUNNER_TEMP/test-ssh/log"; exit 1; fi
           node tabby-ssh/test/workspace.test.cjs
           node tabby-ssh/test/tmuxVersion.integration.cjs
+          node tabby-electron/test/resumableTransfer.cjs
           python3 tabby-ssh/test/tmuxPresets.integration.py
           node tabby-ssh/test/workingDirectoryMode.test.cjs
         env:

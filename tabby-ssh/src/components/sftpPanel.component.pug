@@ -81,6 +81,10 @@
         i.fas.fa-upload.me-1
         div(translate) Upload files
 
+    button.btn.btn-link.btn-sm.flex-shrink-0.d-flex(type='button', *ngIf='resumableProvider', (click)='uploadResumable()', title='通过当前 SSH 连接上传单个文件，需要 VPS 支持 Python 3')
+        i.fas.fa-upload.me-1
+        span 可续传上传
+
     button.btn.btn-link.btn-sm.flex-shrink-0.d-flex((click)='uploadFolder()')
         i.fas.fa-upload.me-1
         div(translate) Upload folder

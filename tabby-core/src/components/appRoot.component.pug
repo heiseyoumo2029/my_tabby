@@ -59,19 +59,20 @@ title-bar(
                     )
 
                 .d-flex(
+                    *ngIf='!config.store.appearance.pinTransfers',
                     ngbDropdown,
                     container='body',
                     #activeTransfersDropdown='ngbDropdown'
                 )
                     button.btn.btn-secondary.btn-tab-bar(
-                        [hidden]='activeTransfers.length == 0',
                         [ngbTooltip]='"File transfers"|translate',
                         ngbDropdownToggle
                     ) !{require('../icons/transfers.svg')}
                     transfers-menu(
                         ngbDropdownMenu,
-                        [(transfers)]='activeTransfers',
-                        (transfersChange)='onTransfersChange()'
+                        [transfers]='activeTransfers',
+                        (transfersChange)='onTransfersChange($event)',
+                        (pinChange)='setTransfersPinned($event)'
                     )
 
             .btn-space.background(
@@ -116,5 +117,15 @@ title-bar(
                 [active]='tab == app.activeTab',
                 [tab]='tab',
             )
+
+transfers-menu.transfer-dock(
+    *ngIf='ready && config.store.appearance.pinTransfers',
+    [pinned]='true',
+    [transfers]='activeTransfers',
+    (transfersChange)='onTransfersChange($event)',
+    (pinChange)='setTransfersPinned($event)',
+    role='region',
+    [attr.aria-label]='"File transfers"|translate'
+)
 
 ng-template(ngbModalContainer)

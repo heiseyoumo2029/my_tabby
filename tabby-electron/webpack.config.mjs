@@ -6,5 +6,6 @@ import config from '../webpack.plugin.config.mjs'
 
 export default () => config({
     name: 'electron',
+    rules: [{ include: path.resolve(__dirname, 'src/transfers/peer.py'), type: 'asset/source' }],
     dirname: __dirname,
 })

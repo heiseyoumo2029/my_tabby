@@ -10,6 +10,12 @@
 
 ## Current Capabilities
 
+### 桌面双向单文件断点与固定传输面板（in progress：预览验收）
+
+- 本机 ↔ Linux VPS 的显式单文件任务复用已认证 SSH exec，通过内置 Python 3 标准库、Node FileHandle 按确认偏移读写；临时文件独占创建，最终校验后硬链接发布，不替换已有目标。断点仅在本窗口有效。
+- `tabby-electron/src/transfers` 对应桌面文件选择和数据流；`tabby-core` 在下拉及固定底栏间共享任务，用户可暂停/继续。普通 SFTP、跨标签目录补传保持独立。
+- CI 对两个方向检查真实 SSH 断开和恢复后的首块偏移；Windows 桌面交互、不同文件系统的支持情况需实机验收。
+
 ### SSH / tmux 快速阅读 Markdown（预览）
 
 - Ctrl+Alt+M 优先读取选中的文件路径，否则在当前绑定的 tmux 窗格或普通 SSH 终端的近期文本中查找文档。一个目标直接打开，多个目标可选或手输。复用 SFTP 的有界、只读 Markdown 预览，不执行终端输出或抓取网页。
@@ -149,3 +155,5 @@
 - 2026-12-28：将命名快照扩展为可持续编辑、写回和重启切换的整套环境。
 
 - 实验分支 preview/environment-operations：试用按环境保存最近连接 ID、本机/库/上传状态核对与切换预检；不发布正式 tag。参见 [试用步骤](docs/environment-preview.zh-CN.md)。
+
+- 2026-12-29：新增显式双向单文件断点续传和可固定任务面板。

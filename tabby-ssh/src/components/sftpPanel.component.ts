@@ -78,6 +78,7 @@ export class SFTPPanelComponent {
         public platform: PlatformService,
         @Optional() @Inject(SFTPContextMenuItemProvider) protected contextMenuProviders: SFTPContextMenuItemProvider[],
     ) {
+        this.contextMenuProviders ??= []
         this.contextMenuProviders.sort((a, b) => a.weight - b.weight)
     }
 
@@ -543,6 +544,14 @@ export class SFTPPanelComponent {
             result += item.mode & c[i] ? s[i] : e[i]
         }
         return result
+    }
+
+    get resumableProvider (): SFTPContextMenuItemProvider|undefined {
+        return this.contextMenuProviders.find(p => p.startResumableUpload)
+    }
+
+    async uploadResumable (): Promise<void> {
+        await this.resumableProvider?.startResumableUpload?.(this)
     }
 
     async buildContextMenu (item: SFTPFile): Promise<MenuItemOptions[]> {

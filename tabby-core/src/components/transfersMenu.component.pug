@@ -1,6 +1,10 @@
 .d-flex.align-items-center
     .dropdown-header(translate) File transfers
-    button.btn.btn-link.ms-auto((click)='removeAll(); $event.stopPropagation()') !{require('../icons/times.svg')}
+    button.btn.btn-link.ms-auto(type='button', [attr.aria-pressed]='pinned', (click)='$event.stopPropagation(); pinChange.emit(!pinned)')
+        i.fas.fa-thumbtack.me-1(aria-hidden='true')
+        span {{pinned ? '取消固定' : '固定面板'}}
+    button.btn.btn-link(type='button', *ngIf='transfers.length', title='清除传输列表', aria-label='清除传输列表', (click)='removeAll(); $event.stopPropagation()') !{require('../icons/times.svg')}
+.text-muted.px-3.pb-2(*ngIf='!transfers.length') 暂无传输
 .transfer(*ngFor='let transfer of transfers', (dblclick)='showTransfer(transfer)')
     .icon(*ngIf='isDownload(transfer)') !{require('../icons/download.svg')}
     .icon(*ngIf='!isDownload(transfer)') !{require('../icons/upload.svg')}
@@ -13,8 +17,10 @@
             .size {{transfer.getSize()|filesize}}
             .speed(*ngIf='transfer.getSpeed()') {{transfer.getSpeed()|filesize}}/s
 
+    button.btn.btn-link(type='button', *ngIf='transfer.getControlLabel() as label', (click)='$event.stopPropagation(); transfer.control()') {{label}}
     button.btn.btn-link(
         *ngIf='!transfer.isComplete()',
+        [disabled]='!transfer.canRemove()',
         (click)='removeTransfer(transfer); $event.stopPropagation()'
     ) !{require('../icons/times.svg')}
     button.btn.btn-link(

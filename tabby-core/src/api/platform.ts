@@ -39,6 +39,12 @@ export abstract class FileTransfer {
     abstract getSize (): number
     abstract close (): void
 
+    /** Optional transport-specific pause/resume action (plain transfers have none). */
+    getControlLabel (): string { return '' }
+    control (): void { }
+    canRemove (): boolean { return true }
+    isDownload (): boolean { return this instanceof FileDownload || this instanceof DirectoryDownload }
+
     /** A local download path, when available on the current platform. */
     getLocalPath (): string|null { return null }
 

@@ -21,3 +21,24 @@ menu.showTransfer({ getLocalPath: () => null, isCancelled: () => false })
 menu.showTransfer({ getLocalPath: () => '/tmp/cancelled', isCancelled: () => true })
 assert.deepEqual(actions, [['file', '/tmp/file'], ['folder', '/tmp/folder']])
 console.log('transfer location: local file, directory and unsupported transfers passed')
+
+const rootSource = fs.readFileSync('tabby-core/src/components/appRoot.component.ts', 'utf8')
+const root = ts.createSourceFile('root.ts', rootSource, ts.ScriptTarget.Latest, true)
+const klass = root.statements.find(node => ts.isClassDeclaration(node) && node.name.text === 'AppRootComponent')
+const methods = ['setTransfersPinned', 'showTransfers', 'onTransfersChange'].map(key => klass.members.find(node => node.name?.getText(root) === key).getText(root))
+const exported = {}
+vm.runInNewContext(ts.transpileModule('class Root {' + methods.join('\n') + '} exports.Root=Root', {}).outputText, { exports: exported })
+const app = new exported.Root()
+let opens = 0, saves = 0
+app.config = { store: { appearance: {} }, save () { saves++ } }
+app.activeTransfersDropdown = { open () { opens++ }, close () {} }
+const task = { cancel () { assert.fail('pinning must not cancel transfers') } }
+app.onTransfersChange([task])
+app.setTransfersPinned(true)
+app.showTransfers()
+assert.equal(opens, 0)
+app.setTransfersPinned(false)
+app.showTransfers()
+assert.equal(opens, 1)
+assert.equal(saves, 2)
+assert.equal(app.activeTransfers[0], task)

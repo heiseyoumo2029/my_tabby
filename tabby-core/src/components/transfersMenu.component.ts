@@ -10,6 +10,8 @@ import { DirectoryDownload, FileDownload, FileTransfer, PlatformService } from '
     styleUrls: ['./transfersMenu.component.scss'],
 })
 export class TransfersMenuComponent {
+    @Input() pinned = false
+    @Output() pinChange = new EventEmitter<boolean>()
     @Input() transfers: FileTransfer[]
     @Output() transfersChange = new EventEmitter<FileTransfer[]>()
     @HostBinding('class.vibrant') get isVibrant (): boolean {
@@ -23,7 +25,7 @@ export class TransfersMenuComponent {
     ) { }
 
     isDownload (transfer: FileTransfer): boolean {
-        return transfer instanceof FileDownload
+        return transfer.isDownload()
     }
 
     getProgress (transfer: FileTransfer): number {
@@ -40,12 +42,13 @@ export class TransfersMenuComponent {
         }
         if (transfer instanceof DirectoryDownload) {
             this.platform.openPath(localPath)
-        } else if (transfer instanceof FileDownload) {
+        } else if (transfer instanceof FileDownload || transfer.isDownload?.()) {
             this.platform.showItemInFolder(localPath)
         }
     }
 
     removeTransfer (transfer: FileTransfer): void {
+        if (!transfer.canRemove()) { return }
         if (!transfer.isComplete()) {
             transfer.cancel()
         }
