@@ -13,6 +13,7 @@ export class TransferPeer {
     private timer?: ReturnType<typeof setTimeout>
     private pending?: { resolve: (v: any) => void, reject: (e: Error) => void }
     private chunks: Buffer[] = []
+    private stderr = ''
     private length = 0
 
     constructor (private ssh: AuthenticatedSSHClient) {}
@@ -23,6 +24,11 @@ export class TransferPeer {
             if (this.stopped) { await ch.close(); return }
             this.channel = ch
             this.subscriptions.push(ch.data$.subscribe(data => this.receive(Buffer.from(data))),
+                ch.extendedData$.subscribe(([, data]) => {
+                    if (this.stderr.length < 400) {
+                        this.stderr += Buffer.from(data.subarray(0, 400 - this.stderr.length)).toString('utf8').replace(/[\x00-\x1f\x7f]/g, ' ')
+                    }
+                }),
                 ch.eof$.subscribe(() => this.close()), ch.closed$.subscribe(() => this.close()),
                 this.ssh.disconnect$.subscribe(() => this.close()))
             await ch.requestExec(command)
@@ -68,7 +74,7 @@ export class TransferPeer {
         if (this.stopped) { return }
         this.stopped = true
         clearTimeout(this.timer)
-        this.pending?.reject(new Error(message))
+        this.pending?.reject(new Error(this.stderr ? message + '：' + this.stderr : message))
         this.pending = undefined
         this.chunks = []
         this.subscriptions.forEach(s => s.unsubscribe())

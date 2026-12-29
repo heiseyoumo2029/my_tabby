@@ -83,6 +83,10 @@ def serve():
         while True:
             req = receive()
             op = req['op']
+            if op == 'pause':
+                file.close()  # release the lock before allowing immediate resume
+                reply(True)
+                return
             if op in ('write', 'read'):
                 off = req['offset']
                 require(type(off) is int and 0 <= off <= os.fstat(fd).st_size, 'invalid offset')

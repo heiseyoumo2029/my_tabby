@@ -27,7 +27,16 @@ async function main () {
         const client = await russh.SSHClient.connect(transport, async () => true)
         return client.authenticateWithKeyPair(os.userInfo().username, key, null)
     }
-    let ssh = await connect()
+    let ssh = await connect(), linked, sftp
+    async function checkSftp (p, size) {
+        if (linked !== ssh) {
+            sftp = await ssh.activateSFTP(await ssh.openSessionChannel())
+            linked = ssh
+        }
+        const st = await sftp.stat(p)
+        assert.equal(st.type, russh.SFTPFileType.File)
+        assert.equal(st.size, size)
+    }
     try {
         for (const direction of ['upload', 'download']) {
             const source = path.join(tmp, direction + " '中文;$source")
@@ -36,7 +45,7 @@ async function main () {
             const make = () => {
                 const target = path.join(tmp, direction + '-' + ++index)
                 const errors = []
-                const t = new ResumableTransfer(direction, down ? target : source, down ? source : target, () => ssh, e => errors.push(e))
+                const t = new ResumableTransfer(direction, down ? target : source, down ? source : target, () => ssh, e => errors.push(e), checkSftp)
                 return { t, target, errors }
             }
             const bytes = randomBytes(2 * peer.BLOCK + 117)
@@ -75,6 +84,20 @@ async function main () {
             fs.appendFileSync(source, 'changed')
             await t.run()
             assert.ok(!t.isComplete() && errors.some(e => /源文件已变化/.test(e)))
+
+            const corrupt = make()
+            const advance = corrupt.t.increaseProgress.bind(corrupt.t)
+            let first = true
+            corrupt.t.increaseProgress = n => { advance(n); if (first) { first = false; corrupt.t.control() } }
+            const seen = new Set(fs.readdirSync(tmp))
+            await corrupt.t.run()
+            const partial = fs.readdirSync(tmp).find(name => !seen.has(name) && name.endsWith('.part'))
+            assert.ok(partial)
+            const fd = fs.openSync(path.join(tmp, partial), 'r+')
+            try { fs.writeSync(fd, Buffer.from([bytes[0] ^ 255]), 0, 1, 0) } finally { fs.closeSync(fd) }
+            await corrupt.t.run()
+            assert.ok(!corrupt.t.isComplete() && !fs.existsSync(corrupt.target))
+            assert.match(corrupt.errors.join(' '), /checksum|校验/)
 
             const conflict = make()
             fs.writeFileSync(conflict.target, 'original')

@@ -63,7 +63,10 @@ export class ResumableTransferMenu extends SFTPContextMenuItemProvider {
             const checkSftp = async (p: string, size: number, mtime: number) => {
                 connect()
                 const stat = await (await tab.sshSession!.openSFTP()).stat(p)
-                if (!stat.isRegular || stat.size !== size || stat.modified.getTime() !== mtime * 1000) {
+                // Some russh versions expose no mtime on stat(), even though
+                // readDirectory() supplied it for the selected download.
+                const observed = stat.modified.getTime() || file?.modified.getTime()
+                if (!stat.isRegular || stat.size !== size || observed && observed !== mtime * 1000) {
                     throw new Error('SSH 与 SFTP 的文件信息不一致，请使用普通 SFTP')
                 }
             }

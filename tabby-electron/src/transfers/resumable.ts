@@ -185,7 +185,10 @@ export class ResumableTransfer extends FileTransfer {
                 this.hash.update(data)
                 this.increaseProgress(n)
             }
-            if (this.paused) { return }
+            if (this.paused) {
+                await peer.request({ op: 'pause' })
+                return
+            }
             this.committing = true
             this.setStatus('校验并保存')
             const expected = this.hash.copy().digest('hex')

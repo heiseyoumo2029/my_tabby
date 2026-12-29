@@ -67,6 +67,7 @@ jobs:
           ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/test-ssh/client"
           cp "$RUNNER_TEMP/test-ssh/client.pub" "$RUNNER_TEMP/test-ssh/authorized_keys"
           cat > "$RUNNER_TEMP/test-ssh/sshd_config" <<CONFIG
+          Subsystem sftp internal-sftp
           Port 39278
           ListenAddress 127.0.0.1
           HostKey $RUNNER_TEMP/test-ssh/host
