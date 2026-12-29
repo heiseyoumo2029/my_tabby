@@ -11,6 +11,7 @@ import TabbyTerminalModule from 'tabby-terminal'
 import { SSHProfileSettingsComponent } from './components/sshProfileSettings.component'
 import { SSHPortForwardingModalComponent } from './components/sshPortForwardingModal.component'
 import { SSHPortForwardingConfigComponent } from './components/sshPortForwardingConfig.component'
+import { MarkdownPickerComponent } from './components/markdownPicker.component'
 import { SSHSettingsTabComponent } from './components/sshSettingsTab.component'
 import { SSHTabComponent } from './components/sshTab.component'
 import { WorkspaceDividerComponent } from './components/workspaceDivider.component'
@@ -52,6 +53,7 @@ import { SFTPTransferDestinationModalComponent } from './components/sftpTransfer
         { provide: SFTPContextMenuItemProvider, useClass: CommonSFTPContextMenu, multi: true },
     ],
     declarations: [
+        MarkdownPickerComponent,
         SSHProfileSettingsComponent,
         SFTPDeleteModalComponent,
         SFTPCreateDirectoryModalComponent,

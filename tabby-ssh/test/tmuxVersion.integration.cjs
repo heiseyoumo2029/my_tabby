@@ -12,7 +12,7 @@ const vm = require('node:vm')
 const source = fs.readFileSync('tabby-ssh/src/session/ssh.ts', 'utf8')
 const tree = ts.createSourceFile('ssh.ts', source, ts.ScriptTarget.Latest, true)
 const type = tree.statements.find(x => ts.isClassDeclaration(x) && x.name.text === 'SSHSession')
-const methods = ['bindWatch', 'queryTmux', 'queryCurrentWorkingDirectory', 'runDirectoryProbe', 'fitTmuxWindow', 'openShellChannel',
+const methods = ['markdownContext', 'bindWatch', 'queryTmux', 'queryCurrentWorkingDirectory', 'runDirectoryProbe', 'fitTmuxWindow', 'openShellChannel',
     'startShellChannel', 'listLoginTerminals', 'bindLoginTerminal', 'shellStartQueue', 'shellIdentities', 'shellsStarted']
 const members = methods.map(name => type.members.find(x => x.name?.getText(tree) === name).getText(tree)).join('\n')
 const probeSource = fs.readFileSync('tabby-ssh/src/session/workingDirectoryProbe.ts', 'utf8')
@@ -50,8 +50,8 @@ async function main () {
     let shell = null
     let sibling = null
     try {
-        tmux(['new-session', '-d', '-s', 'tabby-test', '-c', first, 'sleep 120'])
-        tmux(['split-window', '-d', '-t', 'tabby-test', '-c', second, 'sleep 120'])
+        tmux(['new-session', '-d', '-s', 'tabby-test', '-c', first, 'echo OTHER.md; sleep 120'])
+        tmux(['split-window', '-d', '-t', 'tabby-test', '-c', second, 'echo BROWSER_ARCHITECTURE.md; sleep 120'])
         const query = new moduleExports.QueryTest()
         const transport = await russh.SshTransport.newSocket(`127.0.0.1:${process.env.TEST_SSH_PORT}`)
         const client = await russh.SSHClient.connect(transport, async () => true)
@@ -100,6 +100,11 @@ async function main () {
         tmux(['select-pane', '-t', panes[active]])
         await shell.write(Buffer.from(`${shellQuote.quote([process.env.TMUX_BINARY, 'attach-session', '-t', 'tabby-test'])}\n`))
         await waitForPath(shell, second, 'tmux defaults')
+        const md = await query.markdownContext(shell, '', '', true)
+        assert.equal(md.path, second)
+        assert.match(md.recent, /BROWSER_ARCHITECTURE\.md/)
+        assert.doesNotMatch(md.recent, /OTHER\.md/)
+        assert.equal((await query.markdownContext(shell, '', '', false)).recent, undefined)
         tmux(['select-pane', '-t', panes[other]])
         assert.equal(await current(shell), dirs[other])
         assert.equal(await current(shell, socket), dirs[other])

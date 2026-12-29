@@ -22,6 +22,8 @@ export class SFTPContextMenu extends TabContextMenuItemProvider {
             return []
         }
         const items = [{
+            label: '阅读当前窗格最近的 Markdown…', click: () => { void tab.readRecentMarkdown() },
+        }, {
             label: tab.watching ? '停止关注 tmux 窗格' : '关注当前 tmux 窗格', click: () => { if (tab.watching) { tab.stopWatching() } else { void tab.watchCurrentPane() } },
         }, {
             label: tab.readOnly ? '解除终端只读' : '只读观察（不限制 SFTP）', click: () => tab.toggleObservation(),

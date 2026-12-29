@@ -1,3 +1,6 @@
+import { markdownCandidates, remoteMarkdownPath } from '../session/recentMarkdown'
+import { MarkdownPickerComponent } from './markdownPicker.component'
+import type { SFTPFile, SFTPSession } from '../session/sftp'
 import { PaneAttention } from '../session/paneAttention'
 import { randomBytes } from 'crypto'
 import * as russh from 'russh'
@@ -8,7 +11,7 @@ import { debounceTime, distinctUntilChanged, filter, interval, map, merge, tap }
 import { Component, Injector, HostBinding } from '@angular/core'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { Platform, ProfilesService, SplitTabComponent } from 'tabby-core'
-import { BaseTerminalTabComponent, ConnectableTerminalTabComponent } from 'tabby-terminal'
+import { BaseTerminalTabComponent, ConnectableTerminalTabComponent, XTermFrontend } from 'tabby-terminal'
 import { SSHService } from '../services/ssh.service'
 import { KeyboardInteractivePrompt, SSHSession } from '../session/ssh'
 import { SSHPortForwardingModalComponent } from './sshPortForwardingModal.component'
@@ -73,6 +76,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     ) {
         super(injector)
         this.sessionChanged$.subscribe(() => {
+            this.markdownGeneration++
+            this.quickDocument = null
             this.stopWatching()
             this.activeKIPrompt = null
             this.layout = 'terminal'
@@ -97,6 +102,13 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                 return
             }
             switch (hotkey) {
+                case 'ssh-read-markdown':
+                    if (this.heldCommand !== hotkey && !this.activeKIPrompt && !this.ngbModal.hasOpenModals() &&
+                        document.activeElement === this.element.nativeElement.querySelector('.content .xterm-helper-textarea')) {
+                        this.heldCommand = hotkey
+                        void this.readRecentMarkdown()
+                    }
+                    break
                 case 'ssh-upload-clipboard-image':
                     if (this.heldCommand !== hotkey && this.terminalInputEnabled) { this.heldCommand = hotkey; void this.uploadClipboardImage() }
                     break
@@ -132,6 +144,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             if (this.heldCommand === id) { this.heldCommand = null }
         })
         super.ngOnInit()
+        this.subscribeUntilDestroyed(this.blurred$, () => { this.markdownGeneration++ })
         const returning = merge(this.focused$.pipe(map(() => true)), this.blurred$.pipe(map(() => false))).pipe(
             distinctUntilChanged(), filter(focused => focused), tap(() => { this.refreshClient = true }),
         )
@@ -238,6 +251,82 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         }
 
         return session
+    }
+
+    quickDocument: { file: SFTPFile, sftp: SFTPSession }|null = null
+    private markdownGeneration = 0
+    private readingMarkdown = false
+
+    private recentScreen (): string {
+        if (!(this.frontend instanceof XTermFrontend)) { return '' }
+        const buf = this.frontend.xterm.buffer.active
+        const lines: string[] = []
+        for (let i = Math.max(0, buf.length - 100); i < buf.length; i++) {
+            const row = buf.getLine(i)
+            if (row?.isWrapped && lines.length) { lines[lines.length - 1] += row.translateToString(true) }
+            else if (row) { lines.push(row.translateToString(true)) }
+        }
+        return lines.join('\n').slice(-16384)
+    }
+
+    async readRecentMarkdown (): Promise<void> {
+        const ssh = this.sshSession, session = this.session, shell = session?.shell
+        if (this.readingMarkdown || !ssh?.open || !session?.open || !shell || !this.hasFocus || this.ngbModal.hasOpenModals()) { return }
+        const generation = ++this.markdownGeneration
+        const valid = () => generation === this.markdownGeneration && !this.disposed && this.hasFocus &&
+            session === this.session && shell === session.shell && session.open && this.sshSession === ssh
+        this.readingMarkdown = true
+        try {
+            const selection = this.frontend?.getSelection().trim() ?? ''
+            const screen = selection ? '' : this.recentScreen()
+            const alternate = this.frontend?.isAlternateScreenActive()
+            let names = selection ? markdownCandidates(selection, true) : []
+            let cwd: string|null = null
+            if (!selection || names.some(n => !n.startsWith('/'))) {
+                try {
+                    const ctx = await ssh.markdownContext(shell, this.tmuxSocketPath, this.tmuxExecutablePath, !selection)
+                    cwd = ctx.path ?? null
+                    if (!selection) { names = markdownCandidates(ctx.recent ?? screen) }
+                } catch {
+                    // An unidentified alternate screen might contain several tmux
+                    // panes: don't combine their output with another pane's cwd.
+                    if (!alternate) {
+                        cwd = await session.getWorkingDirectory().catch(() => null)
+                        if (!selection) { names = markdownCandidates(screen) }
+                    }
+                }
+                if (this.directoryMode === 'manual' && this.manualWorkingDirectory.startsWith('/')) { cwd = this.manualWorkingDirectory }
+            }
+            if (!valid()) { return }
+            const pick = async (choices: string[], hint: string, initial: string) => {
+                const modal = this.ngbModal.open(MarkdownPickerComponent)
+                const view: MarkdownPickerComponent = modal.componentInstance
+                view.context = (ssh.authUsername || this.profile.options.user || '') + '@' + this.profile.options.host + ' · ' + (cwd || '工作目录未知')
+                view.hint = hint
+                view.candidates = choices
+                view.value = initial
+                return await modal.result.catch(() => null) as string|null
+            }
+            let name: string|null = names.length === 1 ? names[0] : await pick(names,
+                names.length ? '找到多个文档，最近的排在前面。' : '没有识别到文档。可输入远端 Markdown 文件的绝对路径。', names[0] || '')
+            if (!name || !valid()) { return }
+            const sftp = await ssh.openSFTP()
+            while (name && valid()) {
+                const full = remoteMarkdownPath(name, cwd)
+                if (full) {
+                    const file = await sftp.stat(full).catch(() => null)
+                    if (!valid()) { return }
+                    if (file?.isRegular) {
+                        this.setLayout(this.lastSplit)
+                        this.quickDocument = { file, sftp }
+                        return
+                    }
+                }
+                name = await pick([], full ? '找不到或不能读取该普通文件；请核对路径。' : '无法确认相对路径，请输入绝对路径。', full || name)
+            }
+        } catch (error) {
+            if (valid()) { this.notifications.error('不能打开 Markdown：' + error.message) }
+        } finally { this.readingMarkdown = false }
     }
 
     watching = false
@@ -585,6 +674,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     openSFTP (): void { this.setLayout(this.lastSplit) }
 
     setLayout (layout: WorkspaceLayout): void {
+        this.quickDocument = null
+        this.markdownGeneration++
         if (layout !== 'terminal' && !this.session?.open) { return }
         if (layout === 'stacked' || layout === 'split') { this.lastSplit = layout }
         this.layout = layout

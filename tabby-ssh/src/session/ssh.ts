@@ -408,7 +408,14 @@ export class SSHSession {
         return res.watch
     }
 
-    private async runDirectoryProbe (op: 'list'|'path'|'fit'|'refresh'|'watch-bind'|'watch-return', key = '', executable = '', socketPath = '', watch = ''): Promise<{ watch?: string, path?: string, sessions?: string[] }> {
+    async markdownContext (shell: russh.Channel, socket: string, executable: string, capture: boolean): Promise<{ path?: string, recent?: string }> {
+        const key = await this.shellIdentities.get(shell)
+        if (this.shellsStarted > 1 && !key) { throw new Error('不能确认当前 SSH 标签的终端') }
+        if ([socket, executable].some(s => s && (!s.startsWith('/') || s.includes('\0')))) { throw new Error('tmux 路径必须为绝对路径') }
+        return this.runDirectoryProbe(capture ? 'markdown' : 'path', key ?? '', executable, socket)
+    }
+
+    private async runDirectoryProbe (op: 'list'|'path'|'fit'|'refresh'|'watch-bind'|'watch-return'|'markdown', key = '', executable = '', socketPath = '', watch = ''): Promise<{ recent?: string, watch?: string, path?: string, sessions?: string[] }> {
         if (!(this.ssh instanceof russh.AuthenticatedSSHClient)) { throw new Error('SSH is not connected') }
         const ssh = this.ssh
         let channel: russh.Channel|undefined

@@ -8,6 +8,7 @@ import * as russh from 'russh'
 export interface SFTPFile {
     name: string
     fullPath: string
+    isRegular?: boolean
     isDirectory: boolean
     isSymlink: boolean
     mode: number
@@ -74,6 +75,7 @@ export class SFTPSession {
         return {
             name: posixPath.basename(p),
             fullPath: p,
+            isRegular: stats.type === russh.SFTPFileType.File,
             isDirectory: stats.type === russh.SFTPFileType.Directory,
             isSymlink: stats.type === russh.SFTPFileType.Symlink,
             mode: stats.permissions ?? 0,

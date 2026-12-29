@@ -107,6 +107,13 @@ if p['name'].startswith('tmux'):
         pane, cwd = output.split('\t', 1)
         if not pane.startswith('%') or not pane[1:].isdigit() or not cwd.startswith('/'):
             result(error='Invalid tmux pane or directory')
+        if op == 'markdown':
+            # Fixed argv and pane ID. Never log or persist captured history.
+            data = subprocess.check_output(command + ['capture-pane', '-p', '-J', '-S', '-80', '-t', pane], stderr=subprocess.PIPE, timeout=3)
+            data = b'\n'.join(line.rstrip() for line in data.splitlines()).rstrip()
+            tail = data[-8000:]
+            if len(data) > len(tail): tail = tail.partition(b'\n')[2]
+            result(path=cwd, recent=tail.decode(errors='replace'))
         result(path=cwd)
     except subprocess.CalledProcessError as e:
         result(error='tmux: ' + e.stderr.decode(errors='replace').strip()[:256])

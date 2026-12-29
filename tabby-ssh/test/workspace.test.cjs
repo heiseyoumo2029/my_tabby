@@ -15,6 +15,15 @@ function load (file, imports = {}) {
 }
 
 async function main () {
+    const md = load('tabby-ssh/src/session/recentMarkdown.ts', { path: require('node:path') })
+    const candidates = (text, selected) => Array.from(md.markdownCandidates(text, selected))
+    assert.deepEqual(candidates('点击阅读 BROWSER_ARCHITECTURE.md'), ['BROWSER_ARCHITECTURE.md'])
+    assert.deepEqual(candidates('docs/old.md\n`项目 文档.md`\ndocs/new.md docs/new.md'), ['docs/new.md', '项目 文档.md', 'docs/old.md'])
+    assert.deepEqual(candidates('https://example.org/README.md file:///tmp/other.md'), [])
+    assert.deepEqual(candidates('/srv/a b.md', true), ['/srv/a b.md'])
+    assert.equal(md.remoteMarkdownPath('README.md', '/srv/project'), '/srv/project/README.md')
+    assert.equal(md.remoteMarkdownPath('README.md', null), null)
+    assert.equal(md.remoteMarkdownPath('/srv/p.md', null), '/srv/p.md')
     const window = new JSDOM('').window
     const preview = load('tabby-ssh/src/session/filePreview.ts', {
         '../../node_modules/marked/lib/marked.esm.js': await import(pathToFileURL(require.resolve('marked')).href),

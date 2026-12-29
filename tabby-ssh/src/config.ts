@@ -16,6 +16,7 @@ export class SSHConfigProvider extends ConfigProvider {
             verifyHostKeys: true,
         },
         hotkeys: {
+            'ssh-read-markdown': ['Ctrl-Alt-M'],
             'restart-ssh-session': [],
             'launch-winscp': [],
             'open-sftp': [],

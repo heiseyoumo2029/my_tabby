@@ -90,6 +90,7 @@ sftp-panel(
     (click)='$event.stopPropagation()',
     [session]='sshSession!',
     [shellSession]='session',
+    [quickDocument]='quickDocument',
     [cwdDetectionAvailable]='session?.supportsWorkingDirectory() ?? false',
     (paneChosen)='focusPathTerminal()',
     (closed)='setLayout("terminal")'

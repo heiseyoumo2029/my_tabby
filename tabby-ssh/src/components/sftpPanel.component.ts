@@ -81,7 +81,15 @@ export class SFTPPanelComponent {
         this.contextMenuProviders.sort((a, b) => a.weight - b.weight)
     }
 
-    ngOnInit (): void { void this.connect() }
+    private openedFromTerminal = false
+    @Input() set quickDocument (request: { file: SFTPFile, sftp: SFTPSession }|null) {
+        if (!request) { return }
+        this.openedFromTerminal = true
+        this.sftp = request.sftp
+        void this.showLocation({ path: path.dirname(request.file.fullPath), file: request.file }, null)
+    }
+
+    ngOnInit (): void { if (!this.openedFromTerminal) { void this.connect() } }
 
     async connect (): Promise<void> {
         const version = ++this.navigationVersion
