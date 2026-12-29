@@ -128,6 +128,25 @@ export class TabHeaderComponent extends BaseComponent {
         })
     }
 
+    @HostBinding('style.background-color') get highlightColor (): string|null {
+        const value = this.tab?.tabHighlight
+        if (!value) { return null }
+        const color = value === 'default' ? this.config.store.appearance.tabHighlightColor : value
+        return typeof color === 'string' && /^#[a-f0-9]{6}$/i.test(color) ? color : '#ffcc66'
+    }
+
+    @HostBinding('class.highlighted') get highlighted (): boolean { return !!this.tab?.tabHighlight }
+
+    @HostBinding('style.color') get highlightInk (): string|null {
+        const color = this.highlightColor
+        if (!color) { return null }
+        const [r, g, b] = [1, 3, 5].map(i => {
+            const c = parseInt(color.slice(i, i + 2), 16) / 255
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000000' : '#ffffff'
+    }
+
     @HostBinding('class.flex-width') get isFlexWidthEnabled (): boolean {
         return this.config.store.appearance.flexTabs
     }

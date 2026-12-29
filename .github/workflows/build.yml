@@ -286,7 +286,7 @@ jobs:
             $exe = $archive.Entries | Where-Object { $_.Name -eq 'Tabby.exe' } | Select-Object -First 1
             if (!$exe) { throw 'Portable executable missing' }
             $prefix = $exe.FullName.Substring(0, $exe.FullName.Length - $exe.Name.Length)
-            $archive.CreateEntry($prefix + 'data/') | Out-Null
+            $archive.CreateEntry($prefix + 'data/portable-preview') | Out-Null
             $script = $archive.CreateEntry($prefix + 'Start-Preview.cmd')
             $writer = [IO.StreamWriter]::new($script.Open(), [Text.Encoding]::ASCII)
             try {
@@ -306,12 +306,24 @@ jobs:
           $zip = (Get-Item dist/*-portable-x64.zip).FullName
           ./scripts/check-windows-package.ps1 -ZipPath $zip -CheckMarkdown
 
-      - name: Upload isolated portable preview
+      - name: Stage portable files for a single ZIP download
+        if: github.ref == 'refs/heads/preview/environment-operations'
+        shell: pwsh
+        run: |
+          $zip = (Get-Item dist/*-portable-*.zip).FullName
+          7z x $zip "-o$env:RUNNER_TEMP/portable" -y -bso0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $root = (Get-ChildItem "$env:RUNNER_TEMP/portable" -Recurse -File -Filter Tabby.exe | Select-Object -First 1).Directory.FullName
+          if (!$root -or !(Test-Path "$root/data/portable-preview") -or !(Test-Path "$root/Start-Preview.cmd")) { throw 'Incomplete portable application' }
+          "PORTABLE_ROOT=$root" >> $env:GITHUB_ENV
+
+      - name: Upload portable application (no nested ZIP)
         if: github.ref == 'refs/heads/preview/environment-operations'
         uses: actions/upload-artifact@v4
         with:
-          name: preview-Windows-${{ matrix.arch }}
-          path: dist/*-portable-*.zip
+          name: Tabby-Windows-${{ matrix.arch }}
+          path: ${{ env.PORTABLE_ROOT }}/
+          include-hidden-files: true
           retention-days: 14
           if-no-files-found: error
 

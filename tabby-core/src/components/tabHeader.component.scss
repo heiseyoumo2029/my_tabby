@@ -169,3 +169,17 @@ $tabs-height: 38px;
         right: 0;
     }
 }
+
+// Theme rules dim normal indices. A narrow marked tab may show nothing but its index.
+:host(.highlighted) {
+    .index, .buttons button {
+        color: inherit !important;
+        opacity: 1 !important;
+    }
+    .buttons button:hover { background: rgba(127, 127, 127, .4) !important; }
+    .current-tab-indicator {
+        background: currentColor !important;
+        height: 4px;
+    }
+    &.active { box-shadow: inset 0 0 0 2px currentColor; }
+}

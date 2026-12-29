@@ -137,6 +137,16 @@ export class VaultService {
         _rememberedPassphrase = null
     }
 
+    // A separate on-disk environment may use an entirely different passphrase.
+    // Never read or replace the active Vault's remembered passphrase here.
+    decryptExternal (storage: StoredVault, passphrase: string): Promise<Vault> {
+        return decryptVault(storage, passphrase)
+    }
+
+    encryptExternal (content: Vault, passphrase: string): Promise<StoredVault> {
+        return encryptVault(content, passphrase)
+    }
+
     async decrypt (storage: StoredVault, passphrase?: string): Promise<Vault> {
         if (!passphrase) {
             passphrase = await this.getPassphrase()

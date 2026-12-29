@@ -123,6 +123,9 @@ export class AppRootComponent {
                 if (hotkey === 'duplicate-tab') {
                     this.app.duplicateTab(this.app.activeTab)
                 }
+                if (hotkey === 'highlight-tab') {
+                    this.app.setTabHighlight(this.app.activeTab, this.app.activeTab.tabHighlight ? null : 'default')
+                }
                 if (hotkey === 'pin-tab') {
                     this.app.toggleTabPinned(this.app.activeTab)
                 }

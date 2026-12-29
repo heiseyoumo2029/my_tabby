@@ -9,6 +9,7 @@ appearance:
   dockAlwaysOnTop: true
   flexTabs: false
   pinTransfers: false
+  tabHighlightColor: '#ffcc66'
   tabsLocation: top
   tabsInFullscreen: false
   cycleTabs: true

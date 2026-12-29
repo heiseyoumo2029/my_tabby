@@ -156,6 +156,48 @@ test('actual ConfigService restore re-encrypts under destination Vault; errors l
         saveConfig: async data => { if (refuse) { throw Error('fault') }; disk = data },
     }, vault, {}, [{ platformDefaults: {}, defaults: { encrypted: false, vault: null, configSync: { auto: false, token: null }, profiles: [] } }])
     await rx.lastValueFrom(config.ready$)
+    const system = require('../src/backup/system.ts')
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'system-env-'))
+    const originalPass = 'separate synthetic system password'
+    const originalFile = path.join(folder, 'system.yaml'), copyFile = path.join(folder, 'local.yaml')
+    const rollback = path.join(folder, 'before.tabbyenc')
+    try {
+        const src = fixture()
+        src.config.managedEnvironmentId = crypto.randomUUID()
+        src.config.managedTabRecovery = 'private runtime state'
+        const raw = yaml.dump({ encrypted: true, configSync: { token: 'keep-at-source' },
+            vault: await vault.encryptExternal(src, originalPass) })
+        fs.writeFileSync(originalFile, raw)
+        await system.offerSystemCopy(originalFile, copyFile, async () => true)
+        const copy = fs.readFileSync(copyFile, 'utf8')
+        assert(!copy.includes('keep-at-source') && !copy.includes('fixture-password'))
+        assert.equal(yaml.load(copy).localSystemCopy, true)
+        await system.offerSystemCopy(originalFile, copyFile, async () => assert.fail('must preserve existing portable data'))
+        assert.equal(fs.readFileSync(originalFile, 'utf8'), raw)
+        await assert.rejects(system.readSystem(originalFile, config, 'wrong'), /Vault/)
+        const previous = await system.readSystem(originalFile, config, originalPass)
+        assert.deepEqual(previous.snapshot, { ...fixture(), scope: 'full' })
+        const next = { config: { version: 8, hotkeys: { sample: 'local-only' } }, secrets: [], scope: 'full' }
+        const replace = (dest, guard = () => {}) => system.replaceSystem(originalFile, previous, next, config, originalPass, '', pass, dest, guard)
+        await assert.rejects(replace(copyFile))
+        assert.equal(fs.readFileSync(originalFile, 'utf8'), raw)
+        fs.appendFileSync(originalFile, '\n# changed')
+        await assert.rejects(replace(path.join(folder, 'conflict.tabbyenc')))
+        assert.match(fs.readFileSync(originalFile, 'utf8'), /# changed/)
+        fs.writeFileSync(originalFile, raw)
+        await replace(rollback)
+        assert.deepEqual(await unseal(await readPacket(rollback), pass), previous.snapshot)
+        assert.deepEqual((await system.readSystem(originalFile, config, originalPass)).snapshot, next)
+        assert(!fs.readFileSync(originalFile, 'utf8').includes('local-only'))
+        assert.equal(yaml.load(fs.readFileSync(originalFile, 'utf8')).configSync.token, 'keep-at-source')
+        assert.equal(vault.store.contents, original.contents)
+        fs.writeFileSync(originalFile, yaml.dump({ version: 8, profiles: fixture().config.profiles }))
+        const plain = await system.readSystem(originalFile, config, '')
+        assert.equal(plain.snapshot.config.profiles.length, 2)
+        await assert.rejects(system.replaceSystem(originalFile, plain, next, config, '', '', pass, rollback, () => {}))
+        await system.offerSystemCopy(originalFile, path.join(folder, 'blank.yaml'), async () => false)
+        assert.deepEqual(yaml.load(fs.readFileSync(path.join(folder, 'blank.yaml'), 'utf8')), { version: 8 })
+    } finally { fs.rmSync(folder, { recursive: true, force: true }) }
     const before = disk
     await config.withEncryptedSnapshot(async current => {
         assert(!('configSync' in current.config))
@@ -213,6 +255,16 @@ test('actual ConfigService restore re-encrypts under destination Vault; errors l
     assert.equal(config.getManagedTabRecovery(), null)
     await config.withEncryptedSnapshot(async v => v, { expected: second, next: null })
     assert.equal(config.activeEnvironmentId, null)
+    await config.withEncryptedSnapshot(async () => fixture(), { expected: null, next: null, systemCopy: true })
+    await config.save(); await config.load()
+    assert.equal(config.isSystemCopy, true)
+    await config.withEncryptedSnapshot(async v => {
+        assert(!('localSystemCopy' in v.config))
+        return v
+    }, { expected: null, next: first })
+    await config.load()
+    assert.equal(config.activeEnvironmentId, first)
+    assert.equal(config.isSystemCopy, false)
 })
 
 test('named configuration library travels between independent vaults without flattening plugin settings or credentials', async () => {

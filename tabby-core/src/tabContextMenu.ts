@@ -137,6 +137,17 @@ export class CommonOptionsContextMenu extends TabContextMenuItemProvider {
                     click: () => this.app.toggleTabPinned(tab),
                 },
                 {
+                    label: '标签高亮',
+                    submenu: [
+                        { label: '取消高亮', type: 'radio', checked: !tab.tabHighlight, click: () => this.app.setTabHighlight(tab, null) },
+                        { label: '跟随设置', type: 'radio', checked: tab.tabHighlight === 'default', click: () => this.app.setTabHighlight(tab, 'default') },
+                        ...TAB_COLORS.filter(c => c.value).map(c => ({
+                            label: this.translate.instant(c.name), type: 'radio' as const,
+                            checked: tab.tabHighlight === c.value, click: () => this.app.setTabHighlight(tab, c.value),
+                        })),
+                    ],
+                },
+                {
                     label: this.translate.instant('Color'),
                     commandLabel: this.translate.instant('Change tab color'),
                     sublabel: currentColor ? this.translate.instant(currentColor) : undefined,

@@ -39,6 +39,8 @@ hotkeys:
   tab-10: []
   duplicate-tab: []
   pin-tab: []
+  highlight-tab:
+    - '⌘-Shift-H'
   restart-tab: []
   reconnect-tab: []
   disconnect-tab: []

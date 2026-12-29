@@ -10,7 +10,8 @@ import { ElectronService } from '../services/electron.service'
 import { ElectronHostWindow } from './hostWindow.service'
 import { ShellIntegrationService } from './shellIntegration.service'
 import { ElectronHostAppService } from './hostApp.service'
-import { configPath } from '../../../app/lib/config'
+import { offerSystemCopy } from '../backup/system'
+import { configPath, systemConfigPath } from '../../../app/lib/config'
 const fontManager = require('fontmanager-redux') // eslint-disable-line
 
 /* eslint-disable block-scoped-var */
@@ -146,15 +147,22 @@ export class ElectronPlatformService extends PlatformService {
     }
 
     async loadConfig (): Promise<string> {
-        if (fsSync.existsSync(this.configPath)) {
-            return fs.readFile(this.configPath, 'utf8')
-        } else {
-            return ''
+        if (!fsSync.existsSync(this.configPath) && fsSync.existsSync(path.join(path.dirname(this.configPath), 'portable-preview'))) {
+            await offerSystemCopy(systemConfigPath, this.configPath, async message =>
+                (await this.electron.dialog.showMessageBox({
+                    type: 'question', message: '检测到已有 Tabby 配置：system', detail: message,
+                    buttons: ['加载独立副本', '使用空白配置'], defaultId: 0, cancelId: 1,
+                })).response === 0).catch(async () => {
+                await this.electron.dialog.showMessageBox({ type: 'warning', message: '无法加载 system，原文件未修改。可在「我的配置库」中重试。', buttons: ['确定'] })
+            })
         }
+        return fsSync.existsSync(this.configPath) ? fs.readFile(this.configPath, 'utf8') : ''
     }
 
-    async saveConfig (content: string): Promise<void> {
-        await this.hostApp.saveConfig(content)
+    getSystemConfigPath (): string { return systemConfigPath }
+
+    async saveConfig (content: string, independent = false): Promise<void> {
+        this.configPath = await this.hostApp.saveConfigToDisk(content, independent)
     }
 
     getConfigPath (): string|null {

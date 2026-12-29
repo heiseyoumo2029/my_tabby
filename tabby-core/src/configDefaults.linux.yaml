@@ -22,6 +22,8 @@ hotkeys:
     - 'Ctrl-Shift'
   duplicate-tab: []
   pin-tab: []
+  highlight-tab:
+    - 'Ctrl-Shift-H'
   restart-tab: []
   reconnect-tab: []
   disconnect-tab: []

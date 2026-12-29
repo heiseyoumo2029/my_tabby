@@ -59,7 +59,11 @@ export class ElectronHostAppService extends HostAppService {
     }
 
     async saveConfig (data: string): Promise<void> {
-        await this.electron.ipcRenderer.invoke('app:save-config', data)
+        await this.saveConfigToDisk(data, false)
+    }
+
+    async saveConfigToDisk (data: string, independent: boolean): Promise<string> {
+        return this.electron.ipcRenderer.invoke('app:save-config', data, independent)
     }
 
     emitReady (): void {

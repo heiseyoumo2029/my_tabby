@@ -94,7 +94,7 @@ export function inspect (s: any, scope: Scope): Snapshot {
     check(object(s) && s.scope === scope && object(s.config) && Array.isArray(s.secrets) && s.secrets.length <= 20000, invalid)
     for (const secret of s.secrets) { check(object(secret) && str(secret.type) && object(secret.key) && typeof secret.value === 'string', invalid) }
     const c = s.config
-    check(!['encrypted', 'vault', 'configSync', 'managedEnvironmentId', 'managedTabRecovery'].some(k => k in c), invalid)
+    check(!['encrypted', 'vault', 'configSync', 'managedEnvironmentId', 'managedTabRecovery', 'localSystemCopy'].some(k => k in c), invalid)
     indexed(c.profiles ?? [])
     const groups = indexed(c.groups ?? [])
     for (const [gid, g] of groups) {

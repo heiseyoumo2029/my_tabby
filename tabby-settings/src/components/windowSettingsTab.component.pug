@@ -26,6 +26,14 @@ h3.mb-3(translate) Window
         span.palette-sample(*ngIf='selectedPalette as sample', [hidden]='!currentTheme.followsColorScheme', aria-hidden='true', [style.background-color]='sample.background', [style.color]='sample.foreground', [style.border-bottom-color]='sample.accent') Aa
         button.btn.btn-secondary(type='button', [disabled]='config.store.appearance.uiPalette === followTerminal', (click)='setPalette(followTerminal)', translate) Reset palette
 
+.form-line.flex-wrap
+    .header
+        label.title(for='tab-highlight-color') 标签高亮默认色
+        .description 快捷键或右键「标签高亮 → 跟随设置」使用此颜色。单独选色的标签不受影响。
+    .d-flex.align-items-center.gap-2
+        input#tab-highlight-color.form-control.form-control-color(type='color', [(ngModel)]='config.store.appearance.tabHighlightColor', (change)='config.save()')
+        button.btn.btn-secondary(type='button', (click)='config.store.appearance.tabHighlightColor = "#ffcc66"; config.save()') 重置
+
 .form-line
     .header
         .title(translate) Spaciness

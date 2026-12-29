@@ -60,6 +60,10 @@ export class AppHotkeyProvider extends HotkeyProvider {
             name: this.translate.instant('Duplicate tab'),
         },
         {
+            id: 'highlight-tab',
+            name: '切换标签高亮',
+        },
+        {
             id: 'pin-tab',
             name: this.translate.instant('Pin or unpin tab'),
         },

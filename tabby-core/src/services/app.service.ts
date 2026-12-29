@@ -393,6 +393,12 @@ export class AppService {
         this.tabsChanged.next()
     }
 
+    setTabHighlight (tab: BaseTabComponent, value: string|null): void {
+        if (!this.tabs.includes(tab)) { return }
+        tab.tabHighlight = value
+        this.emitTabsChanged()
+    }
+
     renameTab (tab: BaseTabComponent): void {
         const modal = this.ngbModal.open(RenameTabModalComponent)
         modal.componentInstance.value = tab.customTitle || tab.title

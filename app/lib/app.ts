@@ -33,9 +33,10 @@ export class Application {
         this.useBuiltinGraphics()
         this.ptyManager.init(this)
 
-        ipcMain.handle('app:save-config', async (event, config) => {
-            await saveConfig(config)
+        ipcMain.handle('app:save-config', async (event, config, independent) => {
+            const target = await saveConfig(config, independent === true)
             this.broadcastExcept('host:config-change', event.sender, config)
+            return target
         })
 
         ipcMain.on('app:register-global-hotkey', (_event, specs) => {

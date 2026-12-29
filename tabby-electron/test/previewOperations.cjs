@@ -67,3 +67,50 @@ test('upload receipts are local, encrypted, survive restart and do not modify ar
         await assert.rejects(receipts(file, pass + 'wrong'))
     } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('tab highlight survives recovery without changing the profile color, invalid overrides are rejected', async () => {
+    const ng = Object.fromEntries(['Injectable', 'Inject', 'Optional', 'Input', 'HostListener', 'HostBinding', 'Component'].map(k => [k, () => () => {}]))
+    const { TabRecoveryService } = load('tabby-core/src/services/tabRecovery.service.ts', { '@angular/core': ng })
+    const { TabHeaderComponent } = load('tabby-core/src/components/tabHeader.component.ts', {
+        '@angular/core': ng, './base.component': { BaseComponent: class {} },
+    })
+    const header = Object.create(TabHeaderComponent.prototype)
+    header.config = { store: { appearance: { tabHighlightColor: '#123456' } } }
+    const provider = { applicableTo: () => true, recover: () => ({ inputs: {} }) }
+    const recovery = new TabRecoveryService([provider], { enabledServices: items => items }, { create: () => console })
+    const tab = { title: 'A', tabHighlight: 'default', color: '#ff0000', getRecoveryToken: async () => ({ type: 'test' }) }
+    const token = await recovery.getFullRecoveryToken(tab)
+    header.tab = (await recovery.recoverTab(token)).inputs
+    assert.equal(header.highlightColor, '#123456')
+    assert.equal(header.highlightInk, '#ffffff')
+    assert.equal(header.tab.color, '#ff0000')
+    header.config.store.appearance.tabHighlightColor = '#ffffff'
+    assert.equal(header.highlightInk, '#000000')
+    header.tab = (await recovery.recoverTab({ ...token, tabHighlight: '#00ff00' })).inputs
+    assert.equal(header.highlightColor, '#00ff00')
+    header.tab = (await recovery.recoverTab({ ...token, tabHighlight: 'url(whatever)' })).inputs
+    assert.equal(header.highlightColor, null)
+})
+
+test('installed configuration switches to a separate working file, even after restarting', async () => {
+    const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'system-working-'))
+    const system = path.join(folder, 'config.yaml')
+    const env = { TABBY_CONFIG_DIRECTORY: folder, TABBY_SYSTEM_CONFIG_PATH: system }
+    const code = ts.transpileModule(fs.readFileSync('app/lib/config.ts', 'utf8'), {
+        compilerOptions: { target: ts.ScriptTarget.ES2021, module: ts.ModuleKind.CommonJS },
+    }).outputText
+    function start () {
+        const out = {}
+        Function('process', 'exports', 'require', code)({ env }, out, name => name === 'atomically' ? { writeFile: fs.promises.writeFile } : require(name))
+        return out
+    }
+    try {
+        fs.writeFileSync(system, 'version: 8\noriginal: true\n')
+        const first = start()
+        assert.equal(first.loadConfig().original, true)
+        await first.saveConfig('encrypted: true\n', true)
+        await first.saveConfig('encrypted: true\nupdated: true\n')
+        assert.equal(start().loadConfig().updated, true)
+        assert.equal(fs.readFileSync(system, 'utf8'), 'version: 8\noriginal: true\n')
+    } finally { fs.rmSync(folder, { recursive: true, force: true }) }
+})

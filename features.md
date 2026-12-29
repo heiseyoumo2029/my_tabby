@@ -10,6 +10,12 @@
 
 ## Current Capabilities
 
+### system 原版配置、独立工作副本及标签高亮（in progress：预览验收）
+
+- Windows 预览工件直接打包应用目录，一次解压。首次启动通过 `app/lib/portable.ts` 保留原用户目录并识别 system；已有便携数据优先。原版直接使用时，命名环境转入独立工作文件。
+- `tabby-electron/src/backup/system.ts` 与配置库提供复制、切换和显式回写。回写先验证原 Vault，再加密备份和复核原文件；不将同步账号、工作副本标记及管理绑定写入迁移包。需验证不同 Windows 用户路径和原版并行编辑。
+- `tabby-core` 的标签高亮独立于连接颜色，快捷键及右键共用操作，按恢复令牌持久化；`tabby-settings` 支持默认高亮颜色与重置。窄标签和第三方主题需桌面验收。
+
 ### 桌面双向单文件断点与固定传输面板（in progress：预览验收）
 
 - 本机 ↔ Linux VPS 的显式单文件任务复用已认证 SSH exec，通过内置 Python 3 标准库、Node FileHandle 按确认偏移读写；临时文件独占创建，最终校验后硬链接发布，不替换已有目标。断点仅在本窗口有效。
@@ -157,3 +163,5 @@
 - 实验分支 preview/environment-operations：试用按环境保存最近连接 ID、本机/库/上传状态核对与切换预检；不发布正式 tag。参见 [试用步骤](docs/environment-preview.zh-CN.md)。
 
 - 2026-12-29：新增显式双向单文件断点续传和可固定任务面板。
+
+- 2026-12-29：预览包改为单层 ZIP；增加 system 工作副本、加密回写保护及可恢复的整块标签高亮。

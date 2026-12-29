@@ -8,7 +8,7 @@ import { TranslateService } from '@ngx-translate/core'
 import { ConfigProvider } from '../api/configProvider'
 import { PlatformService } from '../api/platform'
 import { HostAppService } from '../api/hostApp'
-import { Vault, VaultService } from './vault.service'
+import { StoredVault, Vault, VaultService } from './vault.service'
 import { serializeFunction } from '../utils'
 import { PartialProfileGroup, ProfileGroup } from '../api/profileProvider'
 const deepmerge = require('deepmerge')
@@ -220,7 +220,14 @@ export class ConfigService {
         } else {
             this._store = { version: LATEST_VERSION }
         }
+        const systemCopy = this._store?.localSystemCopy === true
         this._store = await this.maybeDecryptConfig(this._store)
+        delete this._store.localSystemCopy
+        this.isSystemCopy = systemCopy
+        if (systemCopy) {
+            delete this._store.managedEnvironmentId
+            delete this._store.managedTabRecovery
+        }
         this.migrate(this._store)
         this.store = new ConfigProxy(this._store, this.defaults)
         this.vault.setStore(this.store.vault)
@@ -232,6 +239,21 @@ export class ConfigService {
 
     // Ordinary saves and encrypted restores must share the same ordering.
     private queueWrite = serializeFunction((operation: () => Promise<void>) => operation())
+
+    isSystemCopy = false
+
+    async readSystemSnapshot (wrapper: any, pass: string): Promise<Vault> {
+        const external = wrapper.vault ? await this.vault.decryptExternal(wrapper.vault, pass) : null
+        const config = { ...(wrapper.encrypted ? external?.config : wrapper) }
+        if (wrapper.encrypted && !external?.config) { throw new Error('Missing encrypted configuration') }
+        for (const key of ['encrypted', 'vault', 'configSync', 'managedEnvironmentId', 'managedTabRecovery', 'localSystemCopy']) { delete config[key] }
+        this.migrate(config, true)
+        return { config, secrets: external?.secrets ?? [] }
+    }
+
+    encryptSystemSnapshot (snapshot: Vault, pass: string): Promise<StoredVault> {
+        return this.vault.encryptExternal(snapshot, pass)
+    }
 
     // Local ownership of the live working copy. Never include it in a portable snapshot.
     get activeEnvironmentId (): string | null {
@@ -271,7 +293,7 @@ export class ConfigService {
     }
 
     async withEncryptedSnapshot (operation: (snapshot: Vault) => Promise<Vault | void>,
-        binding?: { expected: string | null, next: string | null, beforeCommit?: () => void }): Promise<void> {
+        binding?: { expected: string | null, next: string | null, beforeCommit?: () => void, systemCopy?: boolean }): Promise<void> {
         await this.queueWrite(async () => {
             await lastValueFrom(this.ready$)
             const original = this.vault.store
@@ -296,6 +318,7 @@ export class ConfigService {
             if (!candidate) { return }
             // Never route imported plaintext through writeRaw, store, or normal save().
             const localConfig = { ...candidate.config }
+            delete localConfig.localSystemCopy
             delete localConfig.managedTabRecovery
             delete localConfig.managedEnvironmentId
             const nextOwner = binding ? binding.next : owner
@@ -313,7 +336,9 @@ export class ConfigService {
             const next = { ...localConfig, ...wrapper }
             const proxy = new ConfigProxy(next, this.defaults)
             binding?.beforeCommit?.()
-            await this.platform.saveConfig(yaml.dump(wrapper))
+            const systemCopy = !nextOwner && !!binding?.systemCopy
+            await this.platform.saveConfig(yaml.dump(systemCopy ? { ...wrapper, localSystemCopy: true } : wrapper), !!nextOwner || systemCopy)
+            this.isSystemCopy = systemCopy
             this._store = next
             this.store = proxy
             this.emitChange()
@@ -332,6 +357,8 @@ export class ConfigService {
         // Scrub undefined values
         let cleanStore = JSON.parse(JSON.stringify(this._store))
         cleanStore = await this.maybeEncryptConfig(cleanStore)
+        delete cleanStore.localSystemCopy
+        if (this.isSystemCopy) { cleanStore.localSystemCopy = true }
         await this.platform.saveConfig(yaml.dump(cleanStore))
         this.emitChange()
     }
@@ -421,7 +448,7 @@ export class ConfigService {
     }
 
     // eslint-disable-next-line max-statements
-    private migrate (config) {
+    private migrate (config, external = false) {
         config.version ??= 0
         if (config.version < 1) {
             for (const connection of config.ssh?.connections ?? []) {
@@ -490,7 +517,7 @@ export class ConfigService {
             }
             delete config.ssh?.connections
             delete config.serial?.connections
-            delete window.localStorage.lastSerialConnection
+            if (!external) { delete window.localStorage.lastSerialConnection }
             config.version = 3
         }
         if (config.version < 4) {
@@ -519,7 +546,7 @@ export class ConfigService {
                 p.group = group.id
             }
 
-            const profileGroupCollapsed = JSON.parse(window.localStorage.profileGroupCollapsed ?? '{}')
+            const profileGroupCollapsed = external ? {} : JSON.parse(window.localStorage.profileGroupCollapsed ?? '{}')
             for (const g of groups) {
                 if (profileGroupCollapsed[g.name]) {
                     const collapsed = profileGroupCollapsed[g.name]
@@ -528,7 +555,7 @@ export class ConfigService {
                     profileGroupCollapsed[g.id] = collapsed
                 }
             }
-            window.localStorage.profileGroupCollapsed = JSON.stringify(profileGroupCollapsed)
+            if (!external) { window.localStorage.profileGroupCollapsed = JSON.stringify(profileGroupCollapsed) }
 
             config.groups = groups
             config.version = 5

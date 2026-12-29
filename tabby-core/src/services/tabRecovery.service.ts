@@ -43,6 +43,7 @@ export class TabRecoveryService {
             token.tabTitle = tab.title
             token.tabCustomTitle = tab.customTitle
             token.tabPinned = tab.pinned
+            token.tabHighlight = tab.tabHighlight
             if (tab.icon) {
                 token.tabIcon = tab.icon
             }
@@ -64,6 +65,7 @@ export class TabRecoveryService {
                 tab.inputs = tab.inputs ?? {}
                 tab.inputs.icon = token.tabIcon ?? null
                 tab.inputs.color = token.tabColor ?? null
+                tab.inputs.tabHighlight = token.tabHighlight === 'default' || /^#[a-f0-9]{6}$/i.test(token.tabHighlight ?? '') ? token.tabHighlight : null
                 tab.inputs.title = token.tabTitle || ''
                 tab.inputs.customTitle = token.tabCustomTitle || ''
                 tab.inputs.pinned = token.tabPinned ?? false

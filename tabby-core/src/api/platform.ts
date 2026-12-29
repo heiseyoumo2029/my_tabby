@@ -215,7 +215,8 @@ export abstract class PlatformService {
     }
     abstract setClipboard (content: ClipboardContent): void
     abstract loadConfig (): Promise<string>
-    abstract saveConfig (content: string): Promise<void>
+    abstract saveConfig (content: string, independent?: boolean): Promise<void>
+    getSystemConfigPath (): string|null { return null }
 
     abstract startDownload (name: string, mode: number, size: number): Promise<FileDownload|null>
     abstract startDownloadDirectory (name: string, estimatedSize?: number): Promise<DirectoryDownload|null>

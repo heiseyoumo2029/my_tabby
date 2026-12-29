@@ -36,6 +36,9 @@ export abstract class BaseTabComponent extends BaseComponent {
      */
     customTitle: string
 
+    /** Separate from the profile accent. 'default' follows the user's highlight color. */
+    tabHighlight: string|null = null
+
     /**
      * Last tab activity state
      */
