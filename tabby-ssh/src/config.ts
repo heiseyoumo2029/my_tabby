@@ -7,6 +7,7 @@ export class SSHConfigProvider extends ConfigProvider {
         ssh: {
             warnOnClose: false,
             autoFitTmuxWindow: true,
+            imagePasteMode: 'smart',
             commands: Object.fromEntries(commandSlots.map(n => [n, { text: '', execute: false }])),
             winSCPPath: null,
             agentType: 'auto',
@@ -17,6 +18,7 @@ export class SSHConfigProvider extends ConfigProvider {
         },
         hotkeys: {
             'ssh-read-markdown': ['Ctrl-Alt-M'],
+            'ssh-upload-clipboard-image': ['Ctrl-Alt-V'],
             'restart-ssh-session': [],
             'launch-winscp': [],
             'open-sftp': [],

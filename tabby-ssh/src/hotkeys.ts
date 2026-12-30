@@ -9,7 +9,7 @@ export class SSHHotkeyProvider extends HotkeyProvider {
     hotkeys: HotkeyDescription[] = [
         ...commandSlots.map(slot => ({ id: commandId(slot), name: this.translate.instant('SSH command') + ' ' + slot })),
         { id: 'ssh-read-markdown', name: 'SSH：阅读当前窗格最近的 Markdown' },
-        { id: 'ssh-upload-clipboard-image', name: 'SSH：上传剪贴板图片（确认目标）' },
+        { id: 'ssh-upload-clipboard-image', name: 'SSH：上传剪贴板图片（优先图片）' },
         { id: 'ssh-reset-input-modes', name: this.translate.instant('Reset SSH terminal input modes') },
         {
             id: 'restart-ssh-session',

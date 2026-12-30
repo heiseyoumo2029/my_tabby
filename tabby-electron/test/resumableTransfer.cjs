@@ -38,6 +38,17 @@ async function main () {
         assert.equal(st.size, size)
     }
     try {
+        // Use the same isolated sshd and the production clipboard SFTP writer.
+        const { SFTPSession } = load('tabby-ssh/src/session/sftp.ts', { 'tabby-core': { FileTransfer } })
+        sftp = await ssh.activateSFTP(await ssh.openSessionChannel())
+        linked = ssh
+        const writer = new SFTPSession(sftp, { get: () => ({ create: () => ({ info () {}, debug () {} }) }) })
+        const screenshot = path.join(tmp, 'clipboard.png')
+        const png = randomBytes(8192)
+        await writer.uploadBuffer(screenshot, png)
+        assert.equal(fs.statSync(screenshot).mode & 0o777, 0o600)
+        await assert.rejects(writer.uploadBuffer(screenshot, randomBytes(8)))
+        assert.deepEqual(fs.readFileSync(screenshot), png)
         for (const direction of ['upload', 'download']) {
             const source = path.join(tmp, direction + " '中文;$source")
             let index = 0

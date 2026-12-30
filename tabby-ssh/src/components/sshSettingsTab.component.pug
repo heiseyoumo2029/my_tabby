@@ -2,6 +2,16 @@ h3 SSH
 
 .form-line
     .header
+        label.title(for='ssh-image-paste') 图片粘贴
+        .description 普通粘贴优先文字。智能模式下，纯图片会直接上传到当前 SSH 主机的 /tmp，只插入路径，不按回车。
+        .description 默认 Ctrl+Alt+V 或标签右键「上传剪贴板图片」优先使用图片；安全和仅文本模式下仍需确认。
+    select#ssh-image-paste.form-control([(ngModel)]='config.store.ssh.imagePasteMode', (ngModelChange)='config.save()')
+        option(value='smart') 智能粘贴（默认）
+        option(value='confirm') 安全粘贴（上传前确认）
+        option(value='text') 仅文本（普通粘贴不上传）
+
+.form-line
+    .header
         .title(translate) Fit undersized tmux windows automatically
         .description(translate) Track the largest attached client for this tmux window, including future size changes
     toggle([(ngModel)]='config.store.ssh.autoFitTmuxWindow', (ngModelChange)='config.save()')

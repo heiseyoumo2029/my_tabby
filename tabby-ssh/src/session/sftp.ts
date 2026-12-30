@@ -149,6 +149,8 @@ export class SFTPSession {
         // remote file, including if exclusive creation did not return a handle.
         const handle = await this.open(path, russh.OPEN_WRITE | russh.OPEN_CREATE | 0x20)
         try {
+            // The server's default umask may otherwise expose screenshots in /tmp.
+            await this.chmod(path, 0o600)
             await handle.write(data)
             await handle.close()
         } catch (e) {

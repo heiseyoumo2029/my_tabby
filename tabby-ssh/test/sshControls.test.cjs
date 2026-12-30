@@ -61,25 +61,73 @@ async function main () {
     const base = name => method('tabby-terminal/src/api/baseTerminalTab.component.ts', 'BaseTerminalTabComponent', name)
     const child = name => method('tabby-ssh/src/components/sshTab.component.ts', 'SSHTabComponent', name)
     const inputCode = 'class Base {' + base('sendInput') + ' ' + base('paste') + '} class SSH extends Base {' +
-        child('paste') + ' ' + child('uploadClipboardImage') + '} exports.SSH = SSH'
+        ['terminalInputEnabled', 'paste', 'uploadClipboardImage'].map(child).join('\n') + '} exports.SSH = SSH'
     vm.runInNewContext(ts.transpileModule(inputCode, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText,
-        { exports: scope, Buffer, Platform, OSC_FOCUS_IN: Buffer.alloc(0), OSC_FOCUS_OUT: Buffer.alloc(0) })
-    const sends = [], notices = [], ssh = new scope.SSH()
-    let text = 'from clipboard', imageReads = 0
-    Object.assign(ssh, { profile: { options: { host: 'target' } }, hostApp: { platform: Platform.Windows }, session: { feedFromTerminal: b => sends.push(b.toString()) },
-        config: { store: { terminal: {} } }, notifications: { notice: m => notices.push(m) },
-        platform: { readClipboard: () => text, readClipboardImage: () => { imageReads++; return {} } } })
+        { exports: scope, Buffer, Platform, randomBytes: require('node:crypto').randomBytes, OSC_FOCUS_IN: Buffer.alloc(0), OSC_FOCUS_OUT: Buffer.alloc(0) })
+    const sends = [], notices = [], uploads = [], dialogs = [], ssh = new scope.SSH()
+    let text = 'from clipboard', imageReads = 0, response = 0
+    const data = Buffer.from('synthetic screenshot')
+    const sftp = { uploadBuffer: async (file, bytes) => { assert.equal(bytes, data); uploads.push(file) } }
+    const connection = { open: true, profile: { options: { host: 'target', port: 2222 } }, authUsername: 'user', openSFTP: async () => sftp }
+    const settings = { imagePasteMode: 'smart' }
+    Object.assign(ssh, { hasFocus: true, inputGeneration: 0, ngbModal: { hasOpenModals: () => false },
+        sshSession: connection, hostApp: { platform: Platform.Windows }, session: { open: true, feedFromTerminal: b => sends.push(b.toString()) },
+        config: { store: { terminal: {}, ssh: settings } }, notifications: { notice: m => notices.push(m), error: assert.fail },
+        platform: { readClipboard: () => text, readClipboardImage: () => { imageReads++; return { data } },
+            showMessageBox: async dialog => { dialogs.push(dialog); return { response } } } })
     await ssh.paste()
     assert.deepEqual(sends, ['from clipboard'])
     assert.equal(imageReads, 0, 'text wins over image')
+    await ssh.uploadClipboardImage()
+    assert.match(uploads[0], /^\/tmp\/tabby-clipboard-[0-9a-f]{32}\.png$/)
+    assert.equal(sends[1], uploads[0], 'explicit shortcut prioritizes image and inserts only the path')
     text = ''
     await ssh.paste()
-    assert.equal(notices.length, 1, 'image-only paste informs without an upload')
+    assert.equal(uploads.length, 2)
+    assert.equal(sends[2], uploads[1])
+    assert.equal(dialogs.length, 0)
+    assert.equal(imageReads, 2)
+    settings.imagePasteMode = 'confirm'
+    await ssh.paste()
+    assert.match(dialogs[0].message, /user@target:2222/)
+    assert.equal(uploads.length, 2, 'cancel must not upload')
+    response = 1
+    await ssh.paste()
+    assert.equal(uploads.length, 3)
+    settings.imagePasteMode = 'text'
+    await ssh.paste()
+    assert.equal(imageReads, 4, 'text-only paste must not even decode the image')
+    await ssh.uploadClipboardImage()
+    assert.equal(dialogs.length, 3)
+    assert.equal(uploads.length, 4)
+    settings.imagePasteMode = 'smart'
+    ssh.hasFocus = false
+    await ssh.paste()
+    assert.equal(imageReads, 5, 'do not upload to background panes during broadcast')
+    ssh.hasFocus = true
+    const delayed = ssh.paste()
+    ssh.sshSession = { ...connection }
+    await delayed
+    assert.equal(uploads.length, 4, 'reconnect while opening SFTP cancels the upload')
+    let complete
+    const finished = new Promise(resolve => { complete = resolve })
+    sftp.uploadBuffer = async file => { uploads.push(file); await finished }
+    const pendingPaste = ssh.paste()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(uploads.length, 5)
+    const duplicate = ssh.paste()
+    ssh.inputGeneration++
+    complete()
+    await Promise.all([pendingPaste, duplicate])
+    assert.equal(uploads.length, 5, 'ignore duplicate pastes during upload')
+    assert.equal(sends.length, 5, 'no late input after focus changes')
+    assert.match(notices.at(-1), /未插入路径/)
     ssh.readOnly = true
     ssh.sendInput('key or broadcast')
     await ssh.paste()
     await ssh.uploadClipboardImage()
-    assert.deepEqual(sends, ['from clipboard'])
+    assert.equal(uploads.length, 5)
+    assert.equal(sends.length, 5)
     const policy = {}
     vm.runInNewContext(ts.transpileModule(fs.readFileSync('tabby-ssh/src/session/paneAttention.ts','utf8'), {
         compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText, { exports: policy })

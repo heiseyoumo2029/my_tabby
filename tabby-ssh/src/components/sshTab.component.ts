@@ -110,7 +110,11 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                     }
                     break
                 case 'ssh-upload-clipboard-image':
-                    if (this.heldCommand !== hotkey && this.terminalInputEnabled) { this.heldCommand = hotkey; void this.uploadClipboardImage() }
+                    if (this.heldCommand !== hotkey && this.terminalInputEnabled && document.hasFocus() &&
+                        document.activeElement === this.element.nativeElement.querySelector('.content .xterm-helper-textarea')) {
+                        this.heldCommand = hotkey
+                        void this.uploadClipboardImage()
+                    }
                     break
                 case 'ssh-reset-input-modes':
                     if (this.terminalInputEnabled) { this.frontend?.resetTerminalModes() }
@@ -144,7 +148,10 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             if (this.heldCommand === id) { this.heldCommand = null }
         })
         super.ngOnInit()
-        this.subscribeUntilDestroyed(this.blurred$, () => { this.markdownGeneration++ })
+        this.subscribeUntilDestroyed(this.blurred$, () => {
+            this.markdownGeneration++
+            this.inputGeneration++
+        })
         const returning = merge(this.focused$.pipe(map(() => true)), this.blurred$.pipe(map(() => false))).pipe(
             distinctUntilChanged(), filter(focused => focused), tap(() => { this.refreshClient = true }),
         )
@@ -417,31 +424,43 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         if (this.readOnly) { return }
         const text = this.platform.readClipboard()
         if (text) { return super.paste(text) }
-        if (this.platform.readClipboardImage()) {
-            this.notifications.notice('未上传图片。要发给 ' + this.profile.options.host + '，请使用“上传剪贴板图片”。')
-        }
+        return this.uploadClipboardImage(false)
     }
 
-    async uploadClipboardImage (): Promise<void> {
+    async uploadClipboardImage (explicit = true): Promise<void> {
+        const mode = this.config.store.ssh.imagePasteMode
+        if (!explicit && mode === 'text') { return }
         const session = this.sshSession
         const shell = this.session
-        if (this.uploadingImage || !this.terminalInputEnabled || !shell?.open || !session?.open) { return }
-        const image = this.platform.readClipboardImage()
-        if (!image) { this.notifications.notice('剪贴板里没有图片'); return }
+        if (this.uploadingImage || !shell?.open || !session?.open) { return }
         const generation = this.inputGeneration
+        // Normal paste also runs on sibling panes in broadcast mode. Never
+        // send a screenshot to an unfocused pane, even on the same connection.
         const active = () => generation === this.inputGeneration && !this.disposed && this.hasFocus &&
-            this.terminalInputEnabled && shell === this.session && shell.open && session === this.sshSession
-        const remotePath = '/tmp/tabby-clipboard-' + randomBytes(16).toString('hex') + '.png'
+            this.terminalInputEnabled && !this.ngbModal.hasOpenModals() && this.config.store.ssh.imagePasteMode === mode &&
+            shell === this.session && shell.open && session === this.sshSession && session.open
+        if (!active()) { return }
         this.uploadingImage = true
         try {
-            const target = (session.authUsername || this.profile.options.user || '?') + '@' + this.profile.options.host + ':' + (this.profile.options.port || 22)
-            if ((await this.platform.showMessageBox({ type: 'warning', message: '上传剪贴板图片到 ' + target + '？',
-                detail: remotePath + '（只插入路径，不执行）', buttons: ['取消', '上传图片'], defaultId: 0, cancelId: 0 })).response !== 1 || !active()) { return }
+            const image = this.platform.readClipboardImage()
+            if (!image?.data.length) {
+                if (explicit) { this.notifications.notice('剪贴板里没有图片') }
+                return
+            }
+            const remotePath = '/tmp/tabby-clipboard-' + randomBytes(16).toString('hex') + '.png'
+            if (mode !== 'smart') {
+                const options = session.profile.options
+                const target = (session.authUsername || options.user || '?') + '@' + options.host + ':' + (options.port || 22)
+                const result = await this.platform.showMessageBox({ type: 'warning', message: '上传剪贴板图片到 ' + target + '？',
+                    detail: remotePath + '（只插入路径，不执行）', buttons: ['取消', '上传图片'], defaultId: 0, cancelId: 0 })
+                if (result.response !== 1 || !active()) { return }
+            }
             const sftp = await session.openSFTP()
             if (!active()) { return }
             await sftp.uploadBuffer(remotePath, image.data)
-            if (active()) { this.sendInput(remotePath) }
-            this.notifications.notice('图片已上传：' + remotePath)
+            const insert = active()
+            if (insert) { this.sendInput(remotePath) }
+            this.notifications.notice((insert ? '图片已上传：' : '图片已上传，未插入路径：') + remotePath)
         } catch (error) {
             this.notifications.error('图片上传失败：' + error.message)
         } finally { this.uploadingImage = false }

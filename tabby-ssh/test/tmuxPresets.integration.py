@@ -96,6 +96,9 @@ with tempfile.TemporaryDirectory() as temp:
         bindings = tmux('list-keys', '-T', 'prefix')
         for binding in ('split-window -h -c', 'split-window -v -c', 'select-pane -D', 'resize-pane -L 5', 'Config reloaded..'):
             assert binding in bindings, binding
+        for quote in ('‘', '’', '＇'):
+            assert any(quote in line.split() and 'command-prompt' in line and 'select-window' in line
+                       and 'index' in line for line in bindings.splitlines()), quote
         for t in themes:
             assert '已刷新' in deploy(theme=t['id'], labels='name', position='bottom', base=True)
             assert tmux('show-options', '-gv', 'status-position') == 'bottom'
