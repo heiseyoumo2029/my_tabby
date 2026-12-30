@@ -8,6 +8,7 @@ export class SSHConfigProvider extends ConfigProvider {
             warnOnClose: false,
             autoFitTmuxWindow: true,
             imagePasteMode: 'smart',
+            tmuxAppearance: null,
             commands: Object.fromEntries(commandSlots.map(n => [n, { text: '', execute: false }])),
             winSCPPath: null,
             agentType: 'auto',

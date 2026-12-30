@@ -16,6 +16,7 @@ import { CanvasAddon } from '@xterm/addon-canvas'
 import { BaseTerminalProfile } from '../api/interfaces'
 import { getXtermBackgroundColor } from '../helpers'
 import { generatePalette } from '../generatePalette'
+import { terminalContrast } from '../tmuxThemes'
 import './xterm.css'
 
 const COLOR_NAMES = [
@@ -519,6 +520,8 @@ export class XTermFrontend extends Frontend {
         const appColorScheme = this.themes._getActiveColorScheme()
 
         scheme = scheme ?? appColorScheme
+        // xterm also uses this for indexed and true-color output, not just ANSI 0–15.
+        this.xterm.options.minimumContrastRatio = terminalContrast(this.configService.store.terminal.minimumContrastRatio, scheme)
 
         const theme: ITheme = {
             foreground: scheme.foreground,
@@ -578,7 +581,6 @@ export class XTermFrontend extends Frontend {
         this.xterm.options.drawBoldTextInBrightColors = config.terminal.drawBoldTextInBrightColors
         this.xterm.options.fontWeight = config.terminal.fontWeight
         this.xterm.options.fontWeightBold = config.terminal.fontWeightBold
-        this.xterm.options.minimumContrastRatio = config.terminal.minimumContrastRatio
         this.configuredFontSize = config.terminal.fontSize
         this.configuredLinePadding = config.terminal.linePadding
         this.setFontSize()

@@ -1,10 +1,14 @@
 import { Component, HostBinding, OnDestroy } from '@angular/core'
 import { commandSlots } from '../session/shellCommands'
 import { X11Socket } from '../session/x11'
-import { AppService, ConfigService, FileTransfer, HostAppService, Platform, PlatformService, SplitTabComponent } from 'tabby-core'
+import { AppService, ConfigService, FileTransfer, HostAppService, Platform, PlatformService, SplitTabComponent, TerminalColorScheme } from 'tabby-core'
+import { tmuxTerminalScheme, tmuxThemes, TmuxTheme } from 'tabby-terminal'
 import { SSHTabComponent } from './sshTab.component'
 import { SSHSession } from '../session/ssh'
-import { previewTmuxPreset, deployTmuxPreset, tmuxThemes, TmuxPresetOptions } from '../session/tmuxPresets'
+import { previewTmuxPreset, deployTmuxPreset, TmuxPresetOptions } from '../session/tmuxPresets'
+import { tmuxAppearance } from '../session/tmuxAppearance'
+
+type SchemeSlot = 'colorScheme'|'lightColorScheme'
 
 interface PresetTarget {
     tab: SSHTabComponent
@@ -18,23 +22,78 @@ interface PresetTarget {
 /** @hidden */
 @Component({
     templateUrl: './sshSettingsTab.component.pug',
+    styleUrls: ['./sshSettingsTab.component.scss'],
 })
 export class SSHSettingsTabComponent implements OnDestroy {
     commandSlots = commandSlots
     Platform = Platform
     defaultX11Display: string
-    themes = tmuxThemes
+    themes: TmuxTheme[] = tmuxThemes
     preset: TmuxPresetOptions = { theme: 'classic', labels: 'process', position: 'top', processColors: true, reload: false, base: false }
     private beforeOriginal?: TmuxPresetOptions
+    appearanceStatus = ''
+    private previousScheme?: { slot: SchemeSlot, scheme: TerminalColorScheme, applied: TerminalColorScheme }
+
+    get previewTheme (): TmuxTheme { return this.themes.find(t => t.id === this.preset.theme) ?? this.themes[0] }
+    get showProcessColors (): boolean { return this.preset.labels !== 'name' && this.preset.processColors }
+    get activeSlot (): SchemeSlot {
+        const mode = this.config.store.appearance.colorSchemeMode
+        return (mode === 'auto' ? this.platform.getTheme() : mode) === 'light' ? 'lightColorScheme' : 'colorScheme'
+    }
+
+    get canUndoScheme (): boolean {
+        const prev = this.previousScheme
+        return !!prev && this.config.store.terminal[prev.slot] === prev.applied
+    }
+
+    async saveAppearance (local: boolean): Promise<void> {
+        const appearance = tmuxAppearance(this.preset)
+        if (!appearance || this.busy) { return }
+        const { terminal, ssh } = this.config.store
+        const previous = ssh.tmuxAppearance
+        const slot = this.activeSlot
+        const scheme = terminal[slot]
+        const applied = tmuxTerminalScheme(this.previewTheme)
+        this.busy = true
+        ssh.tmuxAppearance = appearance
+        if (local) { terminal[slot] = applied }
+        try {
+            await this.config.save()
+            if (local) { this.previousScheme = { slot, scheme, applied } }
+            const mode = slot === 'lightColorScheme' ? '浅色' : '深色'
+            this.appearanceStatus = this.previewTheme.name + (local ? ' 已保存并应用到本机' + mode + '模式。' : ' 外观已保存。') + '未更改远端。'
+        } catch {
+            if (ssh.tmuxAppearance === appearance) { ssh.tmuxAppearance = previous }
+            if (local && terminal[slot] === applied) { terminal[slot] = scheme }
+            this.appearanceStatus = '保存失败，请检查本机配置是否可写。'
+        } finally { this.busy = false }
+    }
+
+    async undoScheme (): Promise<void> {
+        const prev = this.previousScheme
+        if (!prev || !this.canUndoScheme || this.busy) { return }
+        const terminal = this.config.store.terminal
+        this.busy = true
+        terminal[prev.slot] = prev.scheme
+        try {
+            await this.config.save()
+            this.previousScheme = undefined
+            this.appearanceStatus = '已恢复本机终端配色，保留保存的 tmux 外观。'
+        } catch {
+            if (terminal[prev.slot] === prev.scheme) { terminal[prev.slot] = prev.applied }
+            this.appearanceStatus = '恢复失败，请检查本机配置是否可写。'
+        } finally { this.busy = false }
+    }
 
     selectTheme (theme: string): void {
         if (theme === this.preset.theme) { return }
+        this.appearanceStatus = ''
         if (theme === 'original') {
             this.beforeOriginal = this.preset
             this.preset = { ...this.preset, theme, labels: 'directory', processColors: true, position: 'top', base: false }
         } else {
             // Never carry Original's opt-in key bindings back to another theme.
-            this.preset = { ...(this.beforeOriginal ?? this.preset), theme, reload: this.preset.reload }
+            this.preset = { ...(this.beforeOriginal ?? this.preset), theme, base: false, reload: this.preset.reload }
             this.beforeOriginal = undefined
         }
     }
@@ -51,6 +110,8 @@ export class SSHSettingsTabComponent implements OnDestroy {
         private app: AppService,
         private platform: PlatformService,
     ) {
+        const saved = tmuxAppearance(config.store.ssh.tmuxAppearance)
+        if (saved) { this.preset = { ...this.preset, ...saved } }
         const spec = X11Socket.resolveDisplaySpec()
         if ('path' in spec) {
             this.defaultX11Display = spec.path

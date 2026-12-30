@@ -35,7 +35,13 @@ ORIGINAL_STYLES = {
     'mode-style', 'status-style', 'window-status-style', 'window-status-current-style',
     'window-active-style', 'window-style',
 }
-ORIGINAL_ONLY = ('message-command-style', 'window-active-style', 'window-style')
+EXTRA_STYLES = ('message-command-style', 'window-active-style', 'window-style')
+
+
+def preserve_extra_styles(lines):
+    # Capture once across Original and the high-contrast presets.
+    for key in EXTRA_STYLES:
+        lines.append("set -oqgF @tabby-before-%s '#{%s}'" % (key, key))
 
 
 def original_layers(source, main, pos, base):
@@ -56,10 +62,7 @@ def original_layers(source, main, pos, base):
     if set(styles) != ORIGINAL_STYLES:
         raise ValueError('DBDS Original 来源样式不完整')
     lines = ['set -g status on', 'set -g status-position ' + pos]
-    # Other presets don't set these three styles. Capture once per server so
-    # switching back restores the user's styles rather than leaving ours behind.
-    for key in ORIGINAL_ONLY:
-        lines.append("set -oqgF @tabby-before-%s '#{%s}'" % (key, key))
+    preserve_extra_styles(lines)
     lines.extend(styles.values())
     return lines, '\n'.join(startup) + '\n' if base else ''
 
@@ -74,17 +77,18 @@ def build_files(req, main):
     if mode not in ('process', 'directory', 'name') or pos not in ('top', 'bottom'):
         raise ValueError('标签或位置选项无效')
     bg, fg, ac, hi, edge = [t[k] for k in ('bar', 'fg', 'active', 'highlight', 'accent')]
-    if not all(re.fullmatch(r'#[0-9a-fA-F]{6}', v) for v in (bg, fg, ac, hi, edge)):
+    body, bar_fg = t['bg'], t.get('barFg', fg)
+    if not all(re.fullmatch(r'#[0-9a-fA-F]{6}', v) for v in (bg, fg, ac, hi, edge, body, bar_fg)):
         raise ValueError('无效色值')
     lines = [
         'set -g status on', 'set -g status-position ' + pos,
-        'set -g status-style "bg=%s,fg=%s"' % (bg, fg),
-        'setw -g window-status-style "bg=%s,fg=%s"' % (bg, fg),
+        'set -g status-style "bg=%s,fg=%s"' % (bg, bar_fg),
+        'setw -g window-status-style "bg=%s,fg=%s"' % (bg, bar_fg),
         'setw -g window-status-current-style "bg=%s,fg=%s,bold"' % (ac, hi),
         'set -g pane-border-style "fg=%s"' % ac,
         'set -g pane-active-border-style "fg=%s"' % edge,
         'set -g message-style "bg=%s,fg=%s"' % (ac, hi),
-        'set -g mode-style "bg=%s,fg=%s"' % (edge, bg),
+        'set -g mode-style "bg=%s,fg=%s"' % ((ac, hi) if t.get('contrast') else (edge, bg)),
     ]
     original = files.pop('source-machine.tmux.conf')
     header = ''
@@ -93,6 +97,13 @@ def build_files(req, main):
     elif req.get('base') is True:
         header = '\n'.join(line for line in original.splitlines()
                            if not line.startswith(('source-file ', 'bind r '))) + '\n'
+    if t.get('contrast'):
+        preserve_extra_styles(lines)
+        lines.extend([
+            'set -g message-command-style "bg=%s,fg=%s"' % (bg, bar_fg),
+            'setw -g window-style "bg=%s,fg=%s"' % (body, fg),
+            'setw -g window-active-style "bg=%s,fg=%s"' % (body, fg),
+        ])
     # Take the original status-right only once, including when switching presets.
     lines.append("set -oqgF @mg-base-status-right '#{status-right}'")
     if mode == 'name':
@@ -253,8 +264,9 @@ def apply(req):
             try:
                 if subprocess.run(cmd + ['list-sessions'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3).returncode == 0:
                     refresh = ['source-file', str(overlay.with_name('appearance.conf'))]
-                    if req['theme'] != 'original':
-                        for key in ORIGINAL_ONLY:
+                    theme = next(t for t in req['themes'] if t['id'] == req['theme'])
+                    if theme['id'] != 'original' and not theme.get('contrast'):
+                        for key in EXTRA_STYLES:
                             saved = '@tabby-before-' + key
                             refresh.extend([';', 'if-shell', '-F', '#{' + saved + '}',
                                             "set -gF %s '#{%s}' ; set -gu %s" % (key, saved, saved)])

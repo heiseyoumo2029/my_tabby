@@ -22,11 +22,16 @@ const idleMs = 5 * 60 * 1000
 
 function summary (entry: LibraryEntry) {
     const profiles: any[] = entry.snapshot.config.profiles ?? []
+    const sshProfiles = profiles.filter(p => p.type === 'ssh')
+    const vaultKeys = sshProfiles.filter(p => Array.isArray(p.options?.privateKeys) &&
+        p.options.privateKeys.some(k => typeof k === 'string' && k.startsWith('vault://'))).length
+    const tmux = entry.snapshot.config.ssh?.tmuxAppearance?.theme
     const external = profiles.filter(p => p.type === 'ssh' && Array.isArray(p.options?.privateKeys) &&
         p.options.privateKeys.some(k => typeof k === 'string' && !k.startsWith('vault://'))).length
     return { id: entry.id, name: entry.name, date: entry.created, source: entry.source,
         scope: entry.snapshot.scope === 'full' ? '整套配置' : 'SSH',
         profiles: profiles.length, groups: (entry.snapshot.config.groups ?? []).length,
+        ssh: sshProfiles.length, vaultKeys, tmux: typeof tmux === 'string' && /^[a-z0-9-]{1,40}$/.test(tmux) ? tmux : '',
         secrets: entry.snapshot.secrets.length, external }
 }
 
@@ -51,7 +56,8 @@ function summary (entry: LibraryEntry) {
                     <p class="mb-1">读取时使用原版 Vault 口令；原版没有 Vault 时留空。切换前请启用本机 Vault 的「加密配置」。</p>
                     <input class="form-control mb-1" type="password" aria-label="system 或旧配置 Vault 口令" autocomplete="off" maxlength="1024" placeholder="system 或旧配置 Vault 口令" [(ngModel)]="systemPass">
                     <input class="form-control mb-2" type="password" aria-label="确认新 system 口令" autocomplete="new-password" maxlength="1024" placeholder="仅覆盖无 Vault 的 system 时：再次输入新口令" [(ngModel)]="systemRepeat">
-                    <button class="btn btn-sm btn-primary me-1" [disabled]="directSystem" (click)="run('system-load')">切换到 system 工作副本</button>
+                    <button class="btn btn-sm btn-primary me-1" *ngIf="directSystem" (click)="run('clone')">克隆 system 并使用</button>
+                    <button class="btn btn-sm btn-primary me-1" *ngIf="!directSystem" (click)="run('system-load')">切换到 system 工作副本</button>
                     <button class="btn btn-sm btn-secondary me-1" (click)="run('system-copy')">复制到本机库</button>
                     <button class="btn btn-sm btn-secondary me-1" (click)="run('import-config')">导入旧版配置文件…</button>
                     <button class="btn btn-sm btn-outline-danger" *ngIf="!directSystem" (click)="run('system-write')">用当前配置覆盖 system…</button>
@@ -93,7 +99,7 @@ function summary (entry: LibraryEntry) {
                 <label class="d-block mb-2">环境名称（保存当前、导入单条或重命名时使用）
                     <input class="form-control" maxlength="100" placeholder="例如：工作环境" [(ngModel)]="name">
                 </label>
-                <button class="btn btn-primary me-2" (click)="run('clone')">从当前新建并使用</button>
+                <button class="btn btn-primary me-2" *ngIf="!directSystem" (click)="run('clone')">从当前新建并使用</button>
                 <button class="btn btn-secondary me-2" (click)="run('blank')">新建空白环境</button>
                 <button class="btn btn-secondary me-2" (click)="run('capture')">仅保存独立副本</button>
                 <button class="btn btn-secondary" (click)="run('load-one')">导入单个 .tabbyenc</button>
@@ -110,6 +116,7 @@ function summary (entry: LibraryEntry) {
                 <article *ngFor="let e of rows" class="mb-3 border rounded p-2">
                     <strong>{{e.name}}</strong> <span class="badge bg-primary" *ngIf="owner === e.id">使用中</span> · {{e.scope}} · 创建 {{e.date | date:'short'}} · 本机写入 {{(writes[e.id] | date:'short') || '无记录'}}
                     <div>{{e.source}} · {{e.profiles}} 个连接 · {{e.groups}} 个分组 · {{e.secrets}} 条 Vault 记录</div>
+                    <div *ngIf="e.ssh || e.tmux">SSH：{{e.ssh}} 个连接，{{e.vaultKeys}} 个直接引用 Vault 私钥<span *ngIf="e.tmux"> · tmux 外观：{{e.tmux}}</span></div>
                     <small *ngIf="e.external">有 {{e.external}} 个 SSH 连接直接引用了外部私钥路径；文件内容不在快照里。</small>
                     <div class="mt-1">
                         <button *ngIf="e.scope === '整套配置'" class="btn btn-sm btn-primary me-1" [disabled]="owner === e.id" (click)="run('switch',e.id)">切换到此环境</button>
@@ -181,7 +188,11 @@ export class LibrarySettingsComponent implements OnDestroy {
     private localPath () {
         const path = this.platform.getConfigPath()
         check(path, '当前平台没有本地配置目录。')
-        return join(dirname(path), 'environments.tabbylib')
+        // A clone may move the working YAML, but must never orphan the library
+        // and its receipts or cause the user to create a second empty library.
+        const root = dirname(this.systemPath)
+        const nested = this.systemPath && !relative(path, join(root, 'my_tabby', 'environment-working.yaml'))
+        return join(nested ? root : dirname(path), 'environments.tabbylib')
     }
 
     private active () { check(!this.destroyed, '已取消。') }
@@ -300,8 +311,9 @@ export class LibrarySettingsComponent implements OnDestroy {
         const owner = this.owner
         const restart = action === 'switch' || action === 'blank'
         const source = process.platform + ' / ' + this.platform.getAppVersion()
+        const fallback = action === 'clone' && this.directSystem ? 'system 副本 ' + new Date().toISOString() : ''
         const target = action === 'switch' ? lib.entries.find(e => e.id === id) :
-            action === 'detach' ? null : newEntry(named(this.name), { scope: 'full', config: { version: 8 }, secrets: [] }, source)
+            action === 'detach' ? null : newEntry(named(this.name.trim() || fallback), { scope: 'full', config: { version: 8 }, secrets: [] }, source)
         check(action === 'detach' ? owner : target && target.id !== owner && target.snapshot.scope === 'full', '请选择其他整套环境。')
         const orphan = owner && !lib.entries.some(e => e.id === owner)
         const destination = target?.name ?? '本机配置（未纳入管理）'

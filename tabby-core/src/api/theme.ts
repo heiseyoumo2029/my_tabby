@@ -25,4 +25,6 @@ export interface TerminalColorScheme {
     selection?: string
     selectionForeground?: string
     cursorAccent?: string
+    /** Optional per-scheme contrast floor, applied only to terminal rendering. */
+    minimumContrastRatio?: number
 }

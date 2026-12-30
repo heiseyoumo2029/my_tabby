@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core'
 import { TerminalColorSchemeProvider } from './api/colorSchemeProvider'
 import { TerminalColorScheme } from 'tabby-core'
+import { tmuxTerminalScheme, tmuxThemes } from './tmuxThemes'
 
 @Injectable({ providedIn: 'root' })
 export class DefaultColorSchemes extends TerminalColorSchemeProvider {
@@ -58,9 +59,7 @@ export class DefaultColorSchemes extends TerminalColorSchemeProvider {
         return [
             DefaultColorSchemes.defaultColorScheme,
             DefaultColorSchemes.defaultLightColorScheme,
-            ...(require('../../contrib/tmux-presets/themes.json') as {
-                name: string, bg: string, fg: string, accent: string, ansi: string[],
-            }[]).map(t => ({ name: 'tmux · ' + t.name, background: t.bg, foreground: t.fg, cursor: t.accent, colors: t.ansi })),
+            ...tmuxThemes.map(tmuxTerminalScheme),
         ]
     }
 }

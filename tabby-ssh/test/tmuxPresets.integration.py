@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,31 @@ assets['source-machine.tmux.conf'] = (here / 'tmux-presets/source-machine.tmux.c
 themes = json.loads((here / 'tmux-presets/themes.json').read_text())
 assert all(len(t['ansi']) == 16 for t in themes)
 assert {'original', 'classic'} <= {t['id'] for t in themes}
+assert len(set(t['id'] for t in themes)) == len(themes) == 20
+
+
+def luminance(color):
+    def linear(channel):
+        return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+    r, g, b = (linear(int(color[i:i+2], 16) / 255) for i in (1, 3, 5))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def readable(a, b, minimum=4.5):
+    lo, hi = sorted([luminance(a), luminance(b)])
+    assert (hi + 0.05) / (lo + 0.05) >= minimum, (a, b)
+
+
+for t in themes:
+    assert all(re.fullmatch(r'#[0-9a-fA-F]{6}', v) for v in t['ansi'])
+    if t.get('contrast'):
+        readable(t['fg'], t['bg'], 10)
+        readable(t['ansi'][8], t['bg'])
+        readable(t.get('barFg', t['fg']), t['bar'])
+        readable(t['highlight'], t['active'])
+        for color in ('#87d7ff', '#ffaf5f', '#afd7af'):
+            readable(color, t['bar'])
+            readable(color, t['active'])
 with tempfile.TemporaryDirectory() as temp:
     home = Path(temp) / 'home with space'
     home.mkdir()
@@ -84,6 +110,13 @@ with tempfile.TemporaryDirectory() as temp:
         assert '已刷新' in deploy(theme='original', processColors=False, labels='process')
         assert tmux('show-options', '-gv', '@mg-enable-colors') == '0'
         assert tmux('show-options', '-gv', '@mg-show-dir') == '0'
+        for theme in ('clear', 'paper'):
+            selected = next(t for t in themes if t['id'] == theme)
+            assert '已刷新' in deploy(theme=theme, themes=[selected])
+            for key in ('window-style', 'window-active-style'):
+                style = tmux('show-window-options', '-gv', key).lower()
+                assert selected['bg'] in style and selected['fg'] in style, style
+            assert selected.get('barFg', selected['fg']) in tmux('show-options', '-gv', 'status-style').lower()
         assert '已刷新' in deploy(theme='classic')
         assert main.read_bytes() == before
         assert tmux('show-window-options', '-gv', 'window-style') == 'fg=colour123'

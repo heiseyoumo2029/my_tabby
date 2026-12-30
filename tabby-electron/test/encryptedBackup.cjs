@@ -33,6 +33,7 @@ const effective = p => p
 
 test('authenticated encryption and exclusive file round trip', async () => {
     const snapshot = { scope: 'full', ...fixture() }
+    snapshot.config.ssh = { tmuxAppearance: { theme: 'clear', labels: 'directory', position: 'top', processColors: true } }
     const a = await seal(snapshot, pass)
     assert.notDeepEqual(a, await seal(snapshot, pass))
     for (const term of ['dav-fixture.invalid', 'fixture-password', secret, pass]) { assert(!a.includes(term)) }
@@ -202,6 +203,10 @@ test('actual ConfigService restore re-encrypts under destination Vault; errors l
         await assert.rejects(system.createBlankPortableConfig(originalFile))
         const working = path.join(folder, 'environment-working.yaml')
         assert.deepEqual(system.installedSources(originalFile, fs.existsSync), [originalFile])
+        const nested = path.join(folder, 'my_tabby', 'environment-working.yaml')
+        fs.mkdirSync(path.dirname(nested))
+        fs.writeFileSync(nested, 'version: 8\n')
+        assert.deepEqual(system.installedSources(originalFile, fs.existsSync), [nested, originalFile])
         fs.writeFileSync(working, yaml.dump({ ...fixture().config, recentProfileIds: ['ssh:alpha'], configSync: { auto: true } }))
         assert.deepEqual(system.installedSources(originalFile, fs.existsSync), [working, originalFile])
         const restored = path.join(folder, 'restored.yaml')
@@ -381,6 +386,10 @@ test('library UI tracks Work/Personal, newest edits, restart, rollback, safe swi
     let ui = create()
     try {
         ui.pass = ui.repeat = pass; await ui.run('create')
+        const nestedUI = create()
+        nestedUI.platform.getConfigPath = () => path.join(folder, 'my_tabby', 'environment-working.yaml')
+        assert.equal(nestedUI.libraryPath, ui.libraryPath)
+        nestedUI.ngOnDestroy()
         const old = path.join(folder, 'old.yaml')
         fs.writeFileSync(old, 'version: 8\n')
         cfg.readSystemSnapshot = async () => fixture()
@@ -388,6 +397,8 @@ test('library UI tracks Work/Personal, newest edits, restart, rollback, safe swi
         await ui.run('import-config')
         assert.equal(ui.rows.length, 1, ui.status)
         assert.equal(ui.rows[0].profiles, 2)
+        assert.equal(ui.rows[0].ssh, 1)
+        assert.equal(ui.rows[0].vaultKeys, 1)
         assert.equal(restartCount, 0); assert.equal(change, false)
         assert.equal(fs.readFileSync(old, 'utf8'), 'version: 8\n')
         assert.equal(fs.readFileSync(ui.currentPath, 'utf8'), 'synthetic')

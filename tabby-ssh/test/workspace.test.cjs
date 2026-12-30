@@ -15,13 +15,37 @@ function load (file, imports = {}) {
 }
 
 async function main () {
+    const themeModule = load('tabby-terminal/src/tmuxThemes.ts', {
+        '../../contrib/tmux-presets/themes.json': JSON.parse(fs.readFileSync('contrib/tmux-presets/themes.json', 'utf8')),
+    })
+    const { tmuxThemes, tmuxTerminalScheme, terminalContrast } = themeModule
+    const { tmuxAppearance } = load('tabby-ssh/src/session/tmuxAppearance.ts', { 'tabby-terminal': themeModule })
+    assert.equal(tmuxThemes.length, 20)
+    assert.equal(tmuxThemes.filter(t => t.light).length, 4)
+    const classic = tmuxTerminalScheme(tmuxThemes[0])
+    assert.equal(classic.name, 'tmux · DBDS Classic')
+    assert.equal(classic.minimumContrastRatio, undefined)
+    assert.equal(terminalContrast(5, classic), 5)
+    const clear = tmuxThemes.find(t => t.id === 'clear')
+    const scheme = tmuxTerminalScheme(clear)
+    scheme.colors[8] = '#000000'
+    assert.notEqual(clear.ansi[8], scheme.colors[8])
+    assert.equal(terminalContrast(4, scheme), 9)
+    assert.equal(terminalContrast(11, scheme), 11)
+    assert.equal(terminalContrast(NaN, { minimumContrastRatio: 'bad' }), 4)
+    const look = { theme: 'clear', labels: 'directory', position: 'bottom', processColors: true }
+    assert.deepEqual({ ...tmuxAppearance({ ...look, base: true, reload: true, target: 'ignored' }) }, look)
+    for (const invalid of [{ theme: 'missing' }, { position: 'side' }, { labels: 'bad' }, { processColors: 1 }]) {
+        assert.equal(tmuxAppearance({ ...look, ...invalid }), null)
+    }
     const source = fs.readFileSync('tabby-ssh/src/components/sshSettingsTab.component.ts', 'utf8')
     const tree = ts.createSourceFile('settings.ts', source, ts.ScriptTarget.Latest, true)
     const settings = tree.statements.find(n => ts.isClassDeclaration(n) && n.name.text === 'SSHSettingsTabComponent')
-    const members = ['preset', 'selectTheme'].map(k => settings.members.find(m => m.name?.getText(tree) === k).getText(tree)).join('\n')
+    const members = ['preset', 'themes', 'selectTheme', 'previewTheme', 'activeSlot', 'canUndoScheme', 'saveAppearance', 'undoScheme']
+        .map(k => settings.members.find(m => m.name?.getText(tree) === k).getText(tree)).join('\n')
     const presetUI = vm.runInNewContext(ts.transpileModule('new (class { ' + members + ' })()', {
         compilerOptions: { target: ts.ScriptTarget.ES2020 },
-    }).outputText)
+    }).outputText, { tmuxThemes, tmuxTerminalScheme, tmuxAppearance })
     assert.equal(presetUI.preset.theme, 'classic')
     presetUI.preset.position = 'bottom'
     presetUI.selectTheme('original')
@@ -31,6 +55,27 @@ async function main () {
     assert.equal(presetUI.preset.position, 'bottom')
     assert.equal(presetUI.preset.base, false)
     assert.equal(presetUI.preset.labels, 'process')
+    const terminal = { colorScheme: classic, lightColorScheme: { name: 'day' } }
+    const ssh = { tmuxAppearance: null }
+    presetUI.config = { store: { terminal, ssh, appearance: { colorSchemeMode: 'auto' } }, save: async () => {} }
+    presetUI.platform = { getTheme: () => 'dark' }
+    presetUI.selectTheme('clear')
+    await presetUI.saveAppearance(false)
+    assert.equal(ssh.tmuxAppearance.theme, 'clear')
+    assert.equal(terminal.colorScheme, classic)
+    await presetUI.saveAppearance(true)
+    assert.equal(terminal.colorScheme.minimumContrastRatio, 9)
+    assert.equal(terminal.lightColorScheme.name, 'day')
+    assert.equal(presetUI.canUndoScheme, true)
+    await presetUI.undoScheme()
+    assert.equal(terminal.colorScheme, classic)
+    assert.equal(presetUI.canUndoScheme, false)
+    presetUI.platform.getTheme = () => 'light'
+    presetUI.selectTheme('paper')
+    presetUI.config.save = async () => { throw Error('write failed') }
+    await presetUI.saveAppearance(true)
+    assert.equal(ssh.tmuxAppearance.theme, 'clear')
+    assert.equal(terminal.lightColorScheme.name, 'day')
 
     const md = load('tabby-ssh/src/session/recentMarkdown.ts', { path: require('node:path') })
     const candidates = (text, selected) => Array.from(md.markdownCandidates(text, selected))

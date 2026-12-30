@@ -1,4 +1,4 @@
-import { promises as fs } from 'fs'
+import { lstatSync, promises as fs } from 'fs'
 import { dirname, join, relative } from 'path'
 import * as yaml from 'js-yaml'
 import type { ConfigService } from 'tabby-core'
@@ -32,7 +32,17 @@ function parse (data: Buffer): any {
 
 // Match the installed app's startup order without changing the system write target.
 export function installedSources (system: string, exists: (file: string) => boolean): string[] {
-    return [join(dirname(system), 'environment-working.yaml'), system].filter(file => exists(file))
+    const root = dirname(system)
+    const old = join(root, 'environment-working.yaml')
+    const sources = exists(system) ? [system] : []
+    if (exists(old)) { return [old, ...sources] }
+    const owned = join(root, 'my_tabby', 'environment-working.yaml')
+    try {
+        if (exists(owned) && lstatSync(dirname(owned)).isDirectory() && lstatSync(owned).isFile()) {
+            sources.unshift(owned)
+        }
+    } catch { /* A missing or inaccessible working copy must not hide system. */ }
+    return sources
 }
 
 export async function createBlankPortableConfig (local: string): Promise<void> {

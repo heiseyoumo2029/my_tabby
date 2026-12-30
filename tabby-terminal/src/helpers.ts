@@ -15,6 +15,10 @@ export function getTerminalBackgroundColor (
     scheme: TerminalColorScheme | null,
 ): string|null {
     const { appTheme, appColorScheme } = getActiveTerminalTheme(themes)
+    // Contrast presets need their own opaque background, including light schemes
+    // on a dark shell or when the OS acrylic effect is enabled.
+    const effective = scheme ?? appColorScheme
+    if (effective.minimumContrastRatio) { return effective.background }
 
     // Use non transparent background when:
     // - legacy theme and user choses colorScheme based BG

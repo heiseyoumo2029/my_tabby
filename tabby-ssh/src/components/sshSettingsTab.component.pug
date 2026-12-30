@@ -89,12 +89,51 @@ p(translate) Bind each SSH command number in Settings → Hotkeys. Text goes to 
         span(translate) Send Enter
 
 h3.mt-4 tmux 配色与窗口标签
-p.text-muted 只更改远端 tmux。要搭配本机颜色，请在「Color scheme」搜索 “tmux ·”。不会自动连接主机或终止会话。
+p.text-muted 先预览，再选择保存到当前环境、应用到本机或部署到 SSH。不会自动连接或写入远端。
 fieldset([disabled]='busy')
     .form-line
         label.header(for='tmux-theme') 配色
         select#tmux-theme.form-control([ngModel]='preset.theme', (ngModelChange)='selectTheme($event)')
             option(*ngFor='let t of themes', [value]='t.id') {{t.name}}
+    .tmux-preview(*ngIf='previewTheme as t', [style.background-color]='t.bg', [style.color]='t.fg', role='img', [attr.aria-label]='t.name + " 终端与 tmux 状态栏预览"')
+        .tmux-bar([class.at-bottom]='preset.position === "bottom"', [style.background-color]='t.bar', [style.color]='t.barFg || t.fg')
+            span
+                | 0:
+                span([style.color]='showProcessColors ? "#afd7af" : null') bash{{preset.labels === "directory" ? " · home" : ""}}
+            strong([style.background-color]='t.active', [style.color]='t.highlight')
+                | 10:
+                span([style.color]='showProcessColors ? "#87d7ff" : null') {{preset.labels === "name" ? "mgraftcp" : "mg:codex"}}{{preset.labels === "directory" ? " · api" : ""}}*
+            span
+                | 12:
+                span([style.color]='showProcessColors ? "#ffaf5f" : null') {{preset.labels === "name" ? "mgraftcp" : "mg:cc"}}{{preset.labels === "directory" ? " · web" : ""}}
+        .tmux-sample
+            div
+                strong([style.color]='t.ansi[4]') ~/projects/api
+                span([style.color]='t.ansi[8]') &nbsp;· main · 12:08
+            div
+                span([style.color]='t.ansi[2]') ✓&nbsp;
+                span 已读取项目配置
+                span([style.color]='t.ansi[8]') &nbsp; 3 files · 240 ms
+            div([style.color]='t.ansi[8]') └─ $ git status --short
+            div([style.color]='t.ansi[1]') ! 未找到可选的本地配置
+            div
+                span([style.background-color]='t.active', [style.color]='t.highlight') &nbsp;› 查看本次修改&nbsp;
+                span([style.background-color]='t.accent') &nbsp;
+        .tmux-ansi(aria-hidden='true')
+            span(*ngFor='let color of t.ansi', [style.background-color]='color')
+    .d-flex.flex-wrap.align-items-center.gap-2.my-2
+        strong {{previewTheme.name}}
+        span.text-muted {{previewTheme.light ? "浅色" : "深色"}} · {{previewTheme.contrast ? "终端对比度下限 " + previewTheme.contrast : "沿用终端对比度"}}
+        button.btn.btn-sm.btn-secondary.ms-auto(type='button', (click)='selectTheme("clear")') 预览高对比 DBDS Clear
+    details.mb-3
+        summary 查看全部 {{themes.length}} 套配色
+        .tmux-gallery
+            button.tmux-swatch(type='button', *ngFor='let t of themes', [style.background-color]='t.bg', [style.color]='t.fg', [attr.aria-pressed]='t.id === preset.theme', (click)='selectTheme(t.id)')
+                strong {{t.id === preset.theme ? "✓ " : ""}}{{t.name}}
+                span([style.color]='t.ansi[8]') ~/src · 12:08
+                span.tmux-mini([style.background-color]='t.bar', [style.color]='t.barFg || t.fg')
+                    | 0:bash&nbsp;
+                    b([style.background-color]='t.active', [style.color]='t.highlight') &nbsp;10:codex*&nbsp;
     p.text-muted(*ngIf='preset.theme === "original"') DBDS Original 使用来源机的 256 色样式，默认顶栏、进程着色和目录名。要同步鼠标和快捷键（含前缀键 + r 重载主配置），请勾选下方「同时导入来源机…」。
     .form-line
         label.header(for='tmux-labels') 窗口标签
@@ -110,6 +149,15 @@ fieldset([disabled]='busy')
     label.d-block(*ngIf='preset.labels !== "name"')
         input.me-2(type='checkbox', [(ngModel)]='preset.processColors')
         | 按进程着色
+    .d-flex.flex-wrap.gap-2.my-2
+        button.btn.btn-primary(type='button', (click)='saveAppearance(true)') 应用到本机终端并保存
+        button.btn.btn-secondary(type='button', (click)='saveAppearance(false)') 仅保存 tmux 外观
+        button.btn.btn-secondary(type='button', *ngIf='canUndoScheme', (click)='undoScheme()') 撤销本机配色
+    small.d-block.text-muted 本机按钮更改当前明暗模式的全局终端配色，连接专属配色仍优先。保存的外观随整套配置迁移，不含目标主机和部署授权。
+    p.mt-2(role='status', *ngIf='appearanceStatus') {{appearanceStatus}}
+    hr
+    h5 部署到远端 tmux
+    p.text-muted 只改远端状态栏不能保证应用内的深灰文字可读。建议同时应用本机配色。预览为示意，受终端色彩能力和程序自身样式影响。
     label.d-block
         input.me-2(type='checkbox', [(ngModel)]='preset.base')
         | 同时导入来源机的鼠标、分屏、导航等设置（下次启动 tmux 服务时生效）

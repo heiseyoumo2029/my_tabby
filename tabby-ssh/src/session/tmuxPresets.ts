@@ -1,8 +1,8 @@
 import * as russh from 'russh'
 import * as shellQuote from 'shell-quote'
+import { tmuxThemes } from 'tabby-terminal'
 import type { SSHSession } from './ssh'
 
-export const tmuxThemes: { id: string, name: string }[] = require('../../../contrib/tmux-presets/themes.json')
 const installer: string = require('../../../contrib/tmux-presets/manage.py')
 const assets = {
     'source-machine.tmux.conf': require('../../../contrib/tmux-presets/source-machine.tmux.conf'),
@@ -35,7 +35,9 @@ async function requestPreset (session: SSHSession, options: TmuxPresetOptions, a
     if (socket && (!socket.startsWith('/') || socket.includes('\0'))) { throw new Error('tmux socket 必须是绝对路径') }
     const ssh = session.ssh
     const encode = (s: string) => Buffer.from(s, 'utf8').toString('base64')
-    const args = encode(JSON.stringify({ ...options, socket, action, expected, themes: tmuxThemes, assets }))
+    const theme = tmuxThemes.find(t => t.id === options.theme)
+    if (!theme) { throw new Error('未知的 tmux 配色') }
+    const args = encode(JSON.stringify({ ...options, socket, action, expected, themes: [theme], assets }))
     const cmd = shellQuote.quote(['python3', '-I', '-c', `import base64;exec(base64.b64decode('${encode(installer)}'))`, args])
     let done = false
     let channel: russh.Channel|undefined
