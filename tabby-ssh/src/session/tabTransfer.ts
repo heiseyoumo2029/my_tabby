@@ -38,12 +38,15 @@ export class TabFileTransfer extends FileTransfer {
             const entries: { file: SFTPFile, relative: string }[] = []
             const scan = async (folder: string, relative: string): Promise<void> => {
                 if (this.isCancelled()) { throw new Error('Transfer cancelled') }
+                if (relative.split('/').length > 128) { throw new Error('目录嵌套过深') }
                 for (const file of await source.readdir(folder)) {
                     if (file.name === '.' || file.name === '..') { continue }
                     if (!file.name || path.basename(file.name) !== file.name || file.name.includes('\\')) {
                         throw new Error('Invalid remote filename')
                     }
                     if (file.isSymlink) { throw new Error('Directory contains a symbolic link') }
+                    if (!file.isDirectory && file.isRegular === false) { throw new Error('目录中包含特殊文件，不支持复制') }
+                    if (entries.length >= 10000) { throw new Error('目录项目超过 10000 个') }
                     const child = path.join(relative, file.name)
                     entries.push({ file, relative: child })
                     if (file.isDirectory) {

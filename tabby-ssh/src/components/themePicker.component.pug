@@ -36,10 +36,11 @@
                 option(value='') 当前自定义（在设置 → 热键修改）
                 option(*ngFor='let p of plans', [value]='p') {{p}}
                 option(*ngIf='hasBackup', value='上次自定义') 恢复首次套用前的自定义
-            button.btn.btn-sm.btn-secondary.text-nowrap(type='button', [disabled]='busy || !changes.length || !!conflicts.length', (click)='applyKeys()') 应用键位
+            button.btn.btn-sm.btn-secondary.text-nowrap(type='button', [disabled]='busy || !changes.length || blocked', (click)='applyKeys()') 应用键位
         small 仅改下列工作台键位。检查 Tabby、备忘录与 tmux 默认 Ctrl-B 前缀，不读取远端自定义绑定。
         div(*ngFor='let line of changes') {{line}}
         .text-warning(*ngFor='let issue of conflicts') {{issue}}
+        .text-warning(*ngIf='blocked') 方案会引入新冲突，请先在「设置 → 热键」或备忘录中调整。
         div(role='status') {{message}}
         .d-flex.justify-content-between.my-1(*ngFor='let id of shortcuts')
             span {{label(id)}}

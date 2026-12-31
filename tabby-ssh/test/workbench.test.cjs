@@ -194,3 +194,75 @@ test('two-pane copy binds both live sessions and never writes after cancellation
     assert.equal(writes, 1)
     ui.ngOnDestroy()
 })
+
+test('hotkeys consume the first stroke, exact chord and first single shortcut; no stale or cross-target chords', t => {
+    const rx = require('rxjs')
+    global.document = { querySelectorAll: () => [] }
+    t.after(() => { delete global.document })
+    const { HotkeysService } = load('../../tabby-core/src/services/hotkeys.service', {
+        '@angular/core': { ...angular, Inject: () => () => {}, EventEmitter: class extends rx.Subject { emit (v) { this.next(v) } } }, rxjs: rx,
+        '../api/hotkeyProvider': {}, '../api/hostApp': {}, util: require('util'),
+        './hotkeys.util': load('../../tabby-core/src/services/hotkeys.util'),
+    })
+    const keys = new HotkeysService({ run: fn => fn() }, { ready$: rx.NEVER, store: { hotkeys: {
+        project: [['Ctrl-K', 'Ctrl-W']], pdf: ['Ctrl-Alt-R'],
+    } } }, [], {})
+    const seen = []
+    keys.unfilteredHotkey$.subscribe(k => seen.push(k))
+    let tick = 0
+    const field = {}
+    function stroke (key, target = field) {
+        const event = { key, code: 'Key' + key, ctrlKey: true, altKey: key === 'R', target, timeStamp: ++tick }
+        keys.pushKeyEvent('keydown', event)
+        const held = keys.matchActiveHotkey(true)
+        keys.pushKeyEvent('keyup', { ...event, timeStamp: ++tick })
+        return held
+    }
+    assert.equal(stroke('R'), 'pdf')
+    assert.equal(stroke('K'), 'project')
+    assert.equal(stroke('W'), 'project')
+    stroke('K'); stroke('A'); assert.equal(stroke('W'), null)
+    stroke('K'); assert.equal(stroke('W', {}), null)
+    stroke('K'); keys.lastKeystrokes.at(-1).time -= 3000
+    assert.equal(stroke('W'), null)
+    assert.deepEqual(seen, ['pdf', 'project'])
+})
+
+test('project round trip reuses saved profiles without persisting their secrets or applying canceled changes', async () => {
+    const sessions = load('session/projects')
+    const { ProjectsComponent } = load('components/projects.component', {
+        '@angular/core': angular, './dualFiles.component': { sshTabs: app => app.tabs },
+        './sshTab.component': { SSHTabComponent: class {} }, '../session/projects': sessions,
+        'tabby-terminal': { tmuxThemes: [{ id: 'clear' }], tmuxTerminalScheme: t => t.id },
+    })
+    const profile = { id: 'a', name: 'First', type: 'ssh', options: { host: 'test', user: 'demo', password: 'not-portable' } }
+    const config = { store: { profiles: [profile], terminal: { commandMemo: [{ kind: 'command', title: 'Memo', value: 'not-portable' }] },
+        ssh: { projects: [] } }, save: async () => {} }
+    let restored, response = 0
+    const tab = { profile, session: { open: true }, sshSession: { authUsername: 'demo', serverFingerprint: 'identity' },
+        layout: 'stacked', terminalShares: { stacked: 55 }, lastSplit: 'stacked', sftpPath: '/project',
+        filePanel: { documents: [{ file: { fullPath: '/project/a.md' }, pinned: true }] },
+        restoreProject: async view => { restored = view }, configure () {} }
+    const app = { tabs: [tab], setTabHighlight () {}, moveTabToIndex () {} }
+    const ui = new ProjectsComponent({}, app, config, { disable () {}, enable () {} }, { getConfigProxyForProfile: p => p },
+        { showMessageBox: async () => ({ response }) })
+    ui.ngOnInit()
+    ui.name = 'Dev'; ui.theme = 'clear'; ui.memos[0] = 'Memo'
+    await ui.save()
+    assert.equal(ui.error, '')
+    assert.doesNotMatch(JSON.stringify(config.store.ssh.projects), /not-portable/)
+    const saved = ui.projects[0]
+    await ui.restore(saved)
+    assert.equal(restored, undefined)
+    response = 1
+    await ui.restore(saved)
+    assert.equal(ui.error, '')
+    assert.equal(restored.share, 55)
+    assert.equal(restored.docs[0].pinned, true)
+    assert.equal(tab.projectMemos[0], 'Memo')
+    assert.equal(tab.terminalSchemeOverride, 'clear')
+    profile.options.host = 'other'
+    await ui.restore(saved)
+    assert.match(ui.error, /目标变化/)
+    ui.ngOnDestroy()
+})

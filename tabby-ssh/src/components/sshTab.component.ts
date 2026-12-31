@@ -56,6 +56,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     private fitAgain = false
     private heldCommand: string|null = null
     sftpPath = '/'
+    recentDirectories: string[] = []
     tmuxSocketPath = ''
     tmuxExecutablePath = ''
     tmuxSelectedPane = ''
@@ -84,6 +85,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         this.sessionChanged$.subscribe(() => {
             this.documentGeneration++
             this.quickDocument = null
+            this.recentDirectories = []
             this.stopWatching()
             this.activeKIPrompt = null
             this.layout = 'terminal'
@@ -361,6 +363,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
 
     @ViewChild('files') filePanel?: SFTPPanelComponent
     pendingProject?: ProjectEntry
+    projectMemos: string[] = []
     quickDocument: { file: SFTPFile, sftp: SFTPSession, line?: number, documents?: PanelLocation[] }|null = null
 
     async restoreProject (entry: ProjectEntry): Promise<void> {

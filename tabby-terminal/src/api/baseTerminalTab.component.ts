@@ -14,6 +14,7 @@ import { TerminalDecorator } from './decorator'
 import { SearchPanelComponent } from '../components/searchPanel.component'
 import { MultifocusService } from '../services/multifocus.service'
 import { getTerminalBackgroundColor } from '../helpers'
+import type { TerminalColorScheme } from 'tabby-core'
 
 
 const INACTIVE_TAB_UNLOAD_DELAY = 1000 * 30
@@ -101,6 +102,13 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
     size: ResizeEvent
 
     profile: FullyDefined<P>
+    // Presentation-only override. The actual profile is shared by login,
+    // recovery and settings; do not write workspace colors back into it.
+    terminalSchemeOverride: TerminalColorScheme|null = null
+    private get frontendProfile (): BaseTerminalProfile {
+        if (!this.terminalSchemeOverride) { return this.profile }
+        return Object.create(this.profile, { terminalColorScheme: { value: this.terminalSchemeOverride } })
+    }
 
     /**
      * Enables normal passthrough from session output to terminal input
@@ -432,12 +440,12 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
 
         setImmediate(async () => {
             if (this.hasFocus) {
-                await this.frontend?.attach(this.content.nativeElement, this.profile)
-                this.frontend?.configure(this.profile)
+                await this.frontend?.attach(this.content.nativeElement, this.frontendProfile)
+                this.frontend?.configure(this.frontendProfile)
             } else {
                 this.focused$.pipe(first()).subscribe(async () => {
-                    await this.frontend?.attach(this.content.nativeElement, this.profile)
-                    this.frontend?.configure(this.profile)
+                    await this.frontend?.attach(this.content.nativeElement, this.frontendProfile)
+                    this.frontend?.configure(this.frontendProfile)
                 })
             }
         })
@@ -602,9 +610,9 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
      * Applies the user settings to the terminal
      */
     configure (): void {
-        this.frontend?.configure(this.profile)
-
-        this.backgroundColor = getTerminalBackgroundColor(this.config, this.themes, this.profile.terminalColorScheme)
+        const profile = this.frontendProfile
+        this.frontend?.configure(profile)
+        this.backgroundColor = getTerminalBackgroundColor(this.config, this.themes, profile.terminalColorScheme)
     }
 
     zoomIn (): void {

@@ -18,6 +18,8 @@ export interface ProjectEntry {
 
 export interface Project {
     name: string
+    theme: string
+    memos: string[]
     color: string
     pinned: boolean
     collapsed: boolean
@@ -60,6 +62,8 @@ export function checkedProjects (raw: unknown): Project[] {
             throw new Error('项目名称、颜色无效或标签数不在 1–32 之间')
         }
         return { name: p.name, color: p.color, pinned: p.pinned === true, collapsed: p.collapsed === true,
+            theme: clean(p.theme, 40) ? p.theme : '',
+            memos: [0, 1, 2].map(i => Array.isArray(p.memos) && clean(p.memos[i], 100) ? p.memos[i] : ''),
             entries: p.entries.map(projectEntry) }
     })
 }

@@ -44,7 +44,7 @@
                     button.text-break.text-wrap(ngbDropdownItem, type='button', (click)='placesMenu.close(); navigate(folder,false)') {{folder}}
                     button.btn.btn-link.btn-sm(type='button', title='移除收藏', (click)='togglePlace(shared,folder)') ×
             .dropdown-divider
-            .dropdown-header 最近目录（本面板）
+            .dropdown-header 最近目录（当前连接）
             button.text-break.text-wrap(ngbDropdownItem, *ngFor='let folder of recent', (click)='placesMenu.close(); navigate(folder,false)') {{folder}}
 
     button.btn.btn-link.btn-sm.flex-shrink-0.d-flex((click)='navigateToShellDirectory()')

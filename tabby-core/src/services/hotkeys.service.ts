@@ -74,6 +74,7 @@ export class HotkeysService {
     private pressedHotkey: string|null = null
     private pressedKeystroke: Keystroke|null = null
     private lastKeystrokes: PastKeystroke[] = []
+    private sequenceTarget: EventTarget|null = null
     private recognitionPhase = true
     private suppressNextKeyupKeystroke = false
     private lastEventTimestamp = 0
@@ -157,6 +158,15 @@ export class HotkeysService {
         }
 
         const keyName = getKeyName(eventData)
+        // Don't finish a chord in a different terminal, or after unrelated
+        // typing several minutes later. Avoid retaining unlimited keystrokes.
+        const previous = this.lastKeystrokes[this.lastKeystrokes.length - 1]
+        if (!this.isEnabled() || this.sequenceTarget !== nativeEvent.target ||
+            previous && performance.now() - previous.time > 2000) {
+            this.lastKeystrokes = []
+        }
+        this.sequenceTarget = nativeEvent.target
+        if (this.lastKeystrokes.length > 32) { this.lastKeystrokes.shift() }
 
         // During hotkey recording, ignore additional wheel events for a short interval
         if (eventName === 'wheel' && !this.isEnabled()) {
@@ -251,6 +261,9 @@ export class HotkeysService {
     }
 
     matchActiveHotkey (partial = false): string|null {
+        // pushKeyEvent may already have consumed the sequence (and the
+        // handler may have opened a modal). Still suppress it in xterm.
+        if (partial && this.pressedHotkey) { return this.pressedHotkey }
         if (!this.isEnabled() || !this.pressedKeystroke) {
             return null
         }
@@ -264,31 +277,18 @@ export class HotkeysService {
         const config = this.getHotkeysConfig()
         for (const id in config) {
             for (const sequence of config[id]) {
-                if (currentSequence.length < sequence.length) {
-                    continue
-                }
-                if (sequence[sequence.length - 1] !== this.pressedKeystroke) {
-                    continue
-                }
-
-                let lastIndex = 0
-                let matched = true
-                for (const item of sequence) {
-                    const nextOffset = currentSequence.slice(lastIndex).findIndex(
-                        x => x.toLowerCase() === item.toLowerCase(),
-                    )
-                    if (nextOffset === -1) {
-                        matched = false
-                        break
+                if (!sequence.length) { continue }
+                // Only a contiguous suffix can match. Reserve the first stroke
+                // of a multi-key binding before it reaches the foreground shell.
+                const count = Math.min(sequence.length, currentSequence.length)
+                for (let n = partial ? count : sequence.length; n > 0 && n <= count; n--) {
+                    const start = currentSequence.length - n
+                    if (sequence[n - 1] === this.pressedKeystroke &&
+                        sequence.slice(0, n).every((key, i) => key === currentSequence[start + i])) {
+                        if (partial) { return id }
+                        matches.push({ id, sequence })
                     }
-                    lastIndex += nextOffset
-                }
-
-                if (partial ? lastIndex > 0 : matched) {
-                    matches.push({
-                        id,
-                        sequence,
-                    })
+                    if (!partial) { break }
                 }
             }
         }

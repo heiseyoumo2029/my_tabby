@@ -22,7 +22,12 @@ import type { SSHTabComponent } from './sshTab.component'
                 </select>
                 <button class="btn btn-secondary" (click)="togglePreview()">{{preview ? '继续编辑' : '预览 Markdown'}}</button>
             </div>
-            <textarea #editor ngbAutofocus class="form-control font-monospace" rows="12" maxlength="65536"
+            <div class="d-flex flex-wrap gap-2 mb-2" *ngIf="project.length && !preview">
+                <ng-container *ngFor="let memo of project; index as i">
+                    <button *ngIf="memo" class="btn btn-sm btn-secondary" (click)="insert(memo.value)" [disabled]="busy">Alt+{{i+1}} · {{memo.title}}</button>
+                </ng-container>
+            </div>
+            <textarea #editor ngbAutofocus class="form-control font-monospace" rows="12" maxlength="65536" (keydown)="shortcut($event)"
                 spellcheck="false" aria-label="当前标签草稿" [hidden]="preview" [(ngModel)]="text" [readOnly]="busy"
                 (compositionstart)="composing = true" (compositionend)="composing = false"
                 (dragover)="$event.preventDefault()" (drop)="drop($event)" (paste)="paste($event)"
@@ -52,6 +57,7 @@ export class SSHComposerComponent implements OnDestroy {
     composing = false
     busy = false
     memos: { title: string, value: string }[] = []
+    project: ({ title: string, value: string }|undefined)[] = []
     private closed = false
     private current: () => boolean
     private identify: () => Promise<string>
@@ -64,6 +70,11 @@ export class SSHComposerComponent implements OnDestroy {
         const socket = tab.tmuxSocketPath, exe = tab.tmuxExecutablePath
         this.text = tab.composerDraft
         this.memos = (this.config.store.terminal.commandMemo ?? []).filter(m => m.kind === 'command')
+        this.project = (tab.projectMemos ?? []).map(title => {
+            const matches = this.memos.filter(m => title && m.title === title)
+            return matches.length === 1 ? matches[0] : undefined
+        })
+        if (!this.project.some(Boolean)) { this.project = [] }
         this.target = (ssh?.authUsername || tab.profile.options.user || '?') + '@' + tab.profile.options.host + ':' + (tab.profile.options.port ?? 22)
         this.current = () => !this.closed && tab.hasFocus && tab.terminalInputEnabled && !tab.activeKIPrompt && !tab.fileLayout &&
             !!ssh?.open && !!session?.open && !!shell && session === tab.session && ssh === tab.sshSession && session.shell === shell &&
@@ -92,6 +103,16 @@ export class SSHComposerComponent implements OnDestroy {
     togglePreview (): void {
         if (!this.preview) { this.html = renderMarkdown(this.text) }
         this.preview = !this.preview
+    }
+
+    shortcut (event: KeyboardEvent): void {
+        if (this.composing || event.isComposing || event.keyCode === 229 || !event.altKey || event.ctrlKey ||
+            event.metaKey || event.shiftKey || !/^Digit[123]$/.test(event.code)) { return }
+        const memo = this.project[Number(event.code.slice(-1)) - 1]
+        if (!memo || this.busy || this.preview) { return }
+        event.preventDefault()
+        event.stopPropagation()
+        if (!event.repeat) { this.insert(memo.value) }
     }
 
     insert (value: string): void {

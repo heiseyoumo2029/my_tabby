@@ -101,6 +101,7 @@ export class ThemePickerComponent implements OnDestroy {
     plan = ''
     changes: string[] = []
     conflicts: string[] = []
+    blocked = false
     busy = false
     message = ''
     readonly shortcuts = ['ssh-colors', 'ssh-projects', 'ssh-dual', 'ssh-zoom', 'ssh-read-pdf', 'ssh-read-markdown', 'ssh-jump', 'ssh-tmux-tree', 'ssh-tasks', 'ssh-compose', 'ssh-upload-clipboard-image']
@@ -125,11 +126,14 @@ export class ThemePickerComponent implements OnDestroy {
         this.plan = plan
         this.message = ''
         this.changes = []
+        this.blocked = false
         try {
             const next = this.candidate(plan)
             const { hotkeys, terminal } = this.config.store
             this.conflicts = keyConflicts(hotkeys, terminal.commandMemo, next)
             if (plan) {
+                const existing = keyConflicts(hotkeys, terminal.commandMemo, captureKeys(hotkeys))
+                this.blocked = this.conflicts.some(c => !existing.includes(c))
                 this.changes = Object.keys(next).filter(id => JSON.stringify(hotkeys[id]) !== JSON.stringify(next[id]))
                     .map(id => this.label(id) + '：' + this.binding(id) + ' → ' + (next[id].map(k => Array.isArray(k) ? k.join(' → ') : k).join(' / ') || '未绑定'))
             }
@@ -139,7 +143,7 @@ export class ThemePickerComponent implements OnDestroy {
     async applyKeys (): Promise<void> {
         if (this.busy || !this.plan) { return }
         this.previewKeys(this.plan)
-        if (!this.changes.length || this.conflicts.length) { return }
+        if (!this.changes.length || this.blocked) { return }
         const { hotkeys, ssh } = this.config.store
         const saved = ssh.shortcutBackup
         const before = captureKeys(hotkeys)

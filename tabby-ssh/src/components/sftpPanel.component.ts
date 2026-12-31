@@ -73,7 +73,8 @@ export class SFTPPanelComponent {
     showFilter = false
     filterText = ''
     tmuxPanes: { id: string, label: string }[] = []
-    recent: string[] = []
+    @Input() recent: string[] = []
+    @Output() recentChange = new EventEmitter<string[]>()
     private savingPlace = false
 
     constructor (
@@ -234,6 +235,7 @@ export class SFTPPanelComponent {
             }
             this.path = target.path
             this.recent = [target.path, ...(this.recent ?? []).filter(p => p !== target.path)].slice(0, 12)
+            this.recentChange?.emit(this.recent)
             this.pathChange.next(this.path)
             this.pathSegments = []
             for (let p = this.path; p !== '/' && p !== '.' && path.dirname(p) !== p; p = path.dirname(p)) {

@@ -191,6 +191,7 @@ export class SFTPSession {
         return {
             fullPath: p,
             name: posixPath.basename(p),
+            isRegular: entry.metadata.type === russh.SFTPFileType.File,
             isDirectory: entry.metadata.type === russh.SFTPFileType.Directory,
             isSymlink: entry.metadata.type === russh.SFTPFileType.Symlink,
             mode: entry.metadata.permissions ?? 0,

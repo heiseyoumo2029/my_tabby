@@ -84,6 +84,7 @@ sftp-panel(
     (mousedown)="activateFiles($event)",
     (layoutChange)="setLayout($event)",
     [(path)]='sftpPath',
+    [(recent)]='recentDirectories',
     [(tmuxSocketPath)]='tmuxSocketPath',
     [(tmuxExecutablePath)]='tmuxExecutablePath',
     [(tmuxSelectedPane)]='tmuxSelectedPane',

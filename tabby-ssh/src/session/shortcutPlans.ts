@@ -16,8 +16,10 @@ export function captureKeys (config: Record<string, unknown>): Bindings {
     for (const id of Object.keys(baseKeys)) {
         const value = config[id]
         const entries = typeof value === 'string' ? [value] : value
-        if (!Array.isArray(entries) || entries.length > 32 || !entries.every(item =>
-            (Array.isArray(item) ? item : [item]).every(x => typeof x === 'string' && x.length <= 128))) {
+        if (!Array.isArray(entries) || entries.length > 32 || !entries.every(item => {
+            const sequence = Array.isArray(item) ? item : [item]
+            return sequence.length > 0 && sequence.length <= 32 && sequence.every(x => typeof x === 'string' && x.length > 0 && x.length <= 128)
+        })) {
             throw new Error('无效的快捷键配置')
         }
         result[id] = entries
@@ -48,15 +50,24 @@ export function keyConflicts (config: Record<string, unknown>, memos: { shortcut
     }
     visit(config)
     if (Array.isArray(memos)) {
-        memos.forEach((m, i) => { if (typeof m?.shortcut === 'string' && m.shortcut) {
-            used.push({ id: '备忘录 #' + (i + 1), seq: [norm(m.shortcut)] })
-        } })
+        memos.forEach((m, i) => {
+            if (typeof m?.shortcut === 'string' && m.shortcut) {
+                used.push({ id: '备忘录 #' + (i + 1), seq: [norm(m.shortcut)] })
+            }
+        })
     }
     const relevant = new Set([...Object.keys(baseKeys), 'ssh-colors', 'ssh-color-1', 'ssh-color-2', 'ssh-color-3', 'ssh-upload-clipboard-image'])
     for (const [i, a] of used.entries()) {
         if (a.seq[0] === 'ctrl-b') { errors.add('Ctrl-B · tmux 默认前缀 / ' + a.id) }
-        for (const b of used.slice(i + 1)) {
+        for (let j = i + 1; j < used.length; j++) {
+            const b = used[j]
             if (a.id === b.id || !(relevant.has(a.id) || relevant.has(b.id) || a.id.startsWith('备忘录') || b.id.startsWith('备忘录'))) { continue }
+            if (a.id.startsWith('备忘录') || b.id.startsWith('备忘录')) {
+                const memo = a.id.startsWith('备忘录') ? a : b
+                const other = memo === a ? b : a
+                if (other.seq.includes(memo.seq[0])) { errors.add(memo.seq[0] + ' · ' + other.id + ' / ' + memo.id) }
+                continue
+            }
             const n = Math.min(a.seq.length, b.seq.length)
             if (a.seq.slice(0, n).every((s, j) => s === b.seq[j])) {
                 errors.add(a.seq.slice(0, n).join(' → ') + ' · ' + a.id + ' / ' + b.id)

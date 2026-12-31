@@ -5,6 +5,7 @@ import { checkedProjects, endpoint, Project, ProjectEntry, projectEntry } from '
 import { sshTabs } from './dualFiles.component'
 import { SSHTabComponent } from './sshTab.component'
 import type { SSHProfile } from '../api'
+import { tmuxThemes, tmuxTerminalScheme } from 'tabby-terminal'
 
 @Component({
     selector: 'ssh-projects',
@@ -23,6 +24,10 @@ export class ProjectsComponent implements OnDestroy {
     tabs: { tab: SSHTabComponent, selected: boolean, available: boolean }[] = []
     name = ''
     color = '#4f9bf7'
+    theme = ''
+    themes = tmuxThemes
+    memos = ['', '', '']
+    memoTitles: string[] = []
     capturePane = false
     restorePane = false
     busy = false
@@ -40,6 +45,11 @@ export class ProjectsComponent implements OnDestroy {
     ngOnInit (): void {
         this.keys.disable()
         this.saved = this.config.store.ssh.projects
+        const memos = this.config.store.terminal.commandMemo
+        if (Array.isArray(memos)) {
+            const labels: string[] = memos.filter(m => m?.kind === 'command' && typeof m.title === 'string').map(m => m.title)
+            this.memoTitles = labels.filter((title, i) => labels.indexOf(title) === i && labels.lastIndexOf(title) === i)
+        }
         try { this.projects = checkedProjects(this.saved) }
         catch (e) { this.error = e.message; this.invalid = true }
         this.refresh()
@@ -84,11 +94,12 @@ export class ProjectsComponent implements OnDestroy {
         const value = checkedProjects(next).sort((a, b) => Number(b.pinned) - Number(a.pinned))
         ssh.projects = value
         try { await this.config.save() }
-        catch (e) { if (ssh.projects === value) { ssh.projects = this.saved }; throw e }
+        catch (e) {
+            if (ssh.projects === value) { ssh.projects = this.saved }
+            throw e
+        }
         this.saved = value
         this.projects = checkedProjects(value)
-        this.editing = undefined
-        this.name = ''
     }
 
     async save (): Promise<void> {
@@ -105,8 +116,9 @@ export class ProjectsComponent implements OnDestroy {
                 if (this.closed) { return }
                 entries.push(await this.snapshot(tab))
             }
-            const group = { name, color: this.color, entries, pinned: this.editing?.pinned ?? false, collapsed: false }
+            const group = { name, color: this.color, theme: this.theme, memos: this.memos, entries, pinned: this.editing?.pinned ?? false, collapsed: false }
             await this.commit(this.editing ? this.projects.map(p => p === this.editing ? group : p) : [...this.projects, group])
+            this.edit()
             this.message = '已保存 ' + name
         } catch (e) { this.error = e.message }
         finally { this.busy = false }
@@ -116,6 +128,8 @@ export class ProjectsComponent implements OnDestroy {
         this.editing = p
         this.name = p?.name ?? ''
         this.color = p?.color ?? '#4f9bf7'
+        this.theme = p?.theme ?? ''
+        this.memos = p ? [...p.memos] : ['', '', '']
         this.refresh()
         if (p) {
             const matches = this.matches(p)
@@ -193,6 +207,7 @@ export class ProjectsComponent implements OnDestroy {
             if (this.closed || result.response !== 1) { return }
             let count = 0
             const failures: string[] = []
+            const theme = tmuxThemes.find(t => t.id === p.theme)
             const ordered = new Set<SSHTabComponent['parent']|SSHTabComponent>()
             for (const row of plan) {
                 if (this.closed) { break }
@@ -206,15 +221,23 @@ export class ProjectsComponent implements OnDestroy {
                         const params = await this.profiles.newTabParametersForProfile(row.profile)
                         if (this.closed) { break }
                         if (!params || params.type !== SSHTabComponent) { throw new Error('无法创建 SSH 标签') }
-                        params.inputs = { ...params.inputs, pendingProject: view }
+                        params.inputs = { ...params.inputs, pendingProject: view, projectMemos: [...p.memos],
+                            terminalSchemeOverride: theme ? tmuxTerminalScheme(theme) : null }
                         t = this.app.openNewTab(params) as SSHTabComponent
                     } else {
                         if (!sshTabs(this.app).includes(t)) { throw new Error('标签已关闭') }
                         if (!t.session?.open) { await t.reconnect() }
+                        if (this.closed || !sshTabs(this.app).includes(t)) { break }
                         if (!t.session?.open) { throw new Error('重连未完成') }
                         if (!reconnect) { await t.restoreProject(view) }
                     }
                     if (!reconnect) {
+                        if (this.closed || !sshTabs(this.app).includes(t)) { break }
+                        if (row.tab) {
+                            t.projectMemos = [...p.memos]
+                            t.terminalSchemeOverride = theme ? tmuxTerminalScheme(theme) : null
+                            t.configure()
+                        }
                         const top = t.parent ?? t
                         top.customTitle = view.title
                         this.app.setTabHighlight(top, view.highlight || p.color)

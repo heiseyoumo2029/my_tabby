@@ -129,6 +129,7 @@ export class DualFilesComponent implements OnDestroy {
         this.message = ''
         try {
             if (!valid()) { throw new Error('连接已变化，请重新打开双栏') }
+            if (to.input !== to.path || from.input !== from.path) { throw new Error('路径已编辑，请先按回车进入目录') }
             const same = a.ssh === b.ssh || a.tab.profile.options.host === b.tab.profile.options.host ||
                 (!!a.ssh?.serverFingerprint && a.ssh.serverFingerprint === b.ssh?.serverFingerprint)
             if (same && (target === file.fullPath || file.isDirectory && target.startsWith(file.fullPath + '/'))) {
