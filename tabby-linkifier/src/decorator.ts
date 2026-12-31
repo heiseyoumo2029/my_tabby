@@ -3,6 +3,7 @@ import { ConfigService, PlatformService } from 'tabby-core'
 import { TerminalDecorator, BaseTerminalTabComponent, XTermFrontend } from 'tabby-terminal'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { LinkHandler } from './api'
+import { BaseFileHandler } from './handlers'
 
 @Injectable()
 export class LinkHighlighterDecorator extends TerminalDecorator {
@@ -29,8 +30,9 @@ export class LinkHighlighterDecorator extends TerminalDecorator {
             },
         }
 
+        const handlers = this.handlers.filter(h => tab.profile?.type !== 'ssh' || !(h instanceof BaseFileHandler))
         const openLink = async uri => {
-            for (const handler of this.handlers) {
+            for (const handler of handlers) {
                 if (!handler.fullMatchRegex.test(uri)) {
                     continue
                 }
@@ -42,7 +44,7 @@ export class LinkHighlighterDecorator extends TerminalDecorator {
         }
 
         let regex = new RegExp('')
-        const regexSource = this.handlers.map(x => `(${x.regex.source})`).join('|')
+        const regexSource = handlers.map(x => `(${x.regex.source})`).join('|')
         try {
             regex = new RegExp(regexSource)
             console.debug('Linkifier regexp', regex)

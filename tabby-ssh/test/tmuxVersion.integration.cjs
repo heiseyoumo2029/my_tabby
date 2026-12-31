@@ -12,19 +12,22 @@ const vm = require('node:vm')
 const source = fs.readFileSync('tabby-ssh/src/session/ssh.ts', 'utf8')
 const tree = ts.createSourceFile('ssh.ts', source, ts.ScriptTarget.Latest, true)
 const type = tree.statements.find(x => ts.isClassDeclaration(x) && x.name.text === 'SSHSession')
-const methods = ['markdownContext', 'bindWatch', 'queryTmux', 'queryCurrentWorkingDirectory', 'runDirectoryProbe', 'fitTmuxWindow', 'openShellChannel',
+const methods = ['workbench', 'markdownContext', 'bindWatch', 'queryTmux', 'queryCurrentWorkingDirectory', 'runDirectoryProbe', 'fitTmuxWindow', 'openShellChannel',
     'startShellChannel', 'listLoginTerminals', 'bindLoginTerminal', 'shellStartQueue', 'shellIdentities', 'shellsStarted']
 const members = methods.map(name => type.members.find(x => x.name?.getText(tree) === name).getText(tree)).join('\n')
 const probeSource = fs.readFileSync('tabby-ssh/src/session/workingDirectoryProbe.ts', 'utf8')
 const probeJS = ts.transpileModule(probeSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
 const probeExports = {}
 vm.runInNewContext(probeJS, { exports: probeExports })
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('tabby-ssh/src/session/workbenchProbe.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText, { exports: probeExports })
 const js = ts.transpileModule(`class QueryTest { ${members} }\nexports.QueryTest = QueryTest`, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText
 
 const moduleExports = {}
-vm.runInNewContext(js, { exports: moduleExports, russh, shellQuote, WORKING_DIRECTORY_PROBE: probeExports.WORKING_DIRECTORY_PROBE, Buffer, setTimeout, clearTimeout })
+vm.runInNewContext(js, { exports: moduleExports, russh, shellQuote, ...probeExports, Buffer, setTimeout, clearTimeout })
 
 // Exercise the production close path on the live channel without Angular UI.
 const shellTree = ts.createSourceFile('shell.ts', fs.readFileSync('tabby-ssh/src/session/shell.ts', 'utf8'), ts.ScriptTarget.Latest, true)
@@ -114,6 +117,37 @@ async function main () {
         const observed = await query.queryTmux(undefined, socket, process.env.TMUX_BINARY, watch)
         assert.equal(observed.split('|')[0], watch)
         assert.equal(watch.split(':')[3], panes[other])
+        const bench = (action, id, name) => query.workbench(shell, socket, process.env.TMUX_BINARY, action, id, name)
+        const snapshot = await bench('list')
+        assert.equal(snapshot.focus, watch)
+        assert.equal(snapshot.panes.length, 2)
+        assert.equal(snapshot.panes.find(p => p.active).path, dirs[other])
+        const plain = await query.workbench(sibling, '', '', 'list')
+        assert.equal(plain.path, second)
+        assert.match(plain.focus, /^ssh:/)
+        await assert.rejects(query.workbench(sibling, '', '', 'jump', watch))
+        await assert.rejects(bench('rename-window', watch, 'bad;name'))
+        await assert.rejects(bench('kill-pane', watch + '1'))
+        await bench('new-session', watch, 'detached')
+        const detached = (await bench('list')).panes.find(p => p.session === 'detached')
+        assert.ok(detached)
+        await bench('rename-session', detached.id, 'spare')
+        await bench('rename-window', detached.id, 'review')
+        await bench('rename-pane', detached.id, 'unit')
+        await bench('new-window', detached.id)
+        await bench('split-window', detached.id)
+        const spare = (await bench('list')).panes.filter(p => p.session === 'spare')
+        assert.equal(spare.length, 3)
+        assert.equal(spare.find(p => p.id === detached.id).window, 'review')
+        await bench('jump', detached.id)
+        assert.equal((await bench('focus')).focus, detached.id)
+        await bench('jump', watch)
+        assert.equal((await bench('focus')).focus, watch)
+        await bench('kill-pane', spare.find(p => p.id !== detached.id && p.window === 'review').id)
+        await bench('kill-window', spare.find(p => p.window !== 'review').id)
+        await bench('kill-session', detached.id)
+        await assert.rejects(bench('jump', detached.id))
+        assert.equal((await bench('list')).panes.length, 2)
         tmux(['select-pane', '-t', panes[active]])
         await query.bindWatch(shell, socket, process.env.TMUX_BINARY, watch)
         assert.equal(await current(shell), dirs[other])

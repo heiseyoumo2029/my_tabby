@@ -11,6 +11,11 @@
         button.btn.btn-sm.btn-link(type='button', [attr.aria-pressed]='layout === "files"', (click)='layoutChange.emit("files")', translate) Files only
     button.btn.btn-sm.workspace-close(type='button', [attr.aria-label]='"Close file manager" | translate', [title]='"Close file manager" | translate', (click)='close()')
         span(aria-hidden='true') ×
+.document-tabs(*ngIf='documents.length')
+    .d-flex.flex-shrink-0(*ngFor='let doc of documents', [class.current]='preview?.fullPath === doc.file?.fullPath')
+        button.btn.btn-link.btn-sm.text-truncate(type='button', [title]='doc.file?.fullPath || ""', (click)='selectDocument(doc)') {{doc.file?.name}}
+        button.btn.btn-link.btn-sm(type='button', [attr.aria-pressed]='!!doc.pinned', title='固定或取消固定', (click)='doc.pinned = !doc.pinned') {{doc.pinned ? "★" : "☆"}}
+        button.btn.btn-link.btn-sm(type='button', [disabled]='doc.pinned', title='关闭文档', (click)='closeDocument(doc)') ×
 .header(*ngIf='!preview && sftp')
     input.form-control.flex-grow-1.w-0(
         *ngIf='editingPath !== null',
@@ -108,7 +113,7 @@ ng-container(*ngIf='preview as file')
         strong.text-truncate.me-auto([title]='file.name') {{file.name}}
         button.btn.btn-sm.btn-link(type='button', (click)='downloadItem(file)', translate) Download
     .body.preview-body
-        sftp-preview([item]='file', [sftp]='sftp')
+        sftp-preview([item]='file', [sftp]='sftp', [line]='previewLine')
 
 .body.file-list([hidden]='!!preview', dropZone, (transfer)='uploadOneFolder($event)')
     a.alert.alert-info.d-flex.align-items-center(

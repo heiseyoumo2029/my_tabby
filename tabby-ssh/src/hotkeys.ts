@@ -7,6 +7,10 @@ import { commandSlots, commandId } from './session/shellCommands'
 @Injectable()
 export class SSHHotkeyProvider extends HotkeyProvider {
     hotkeys: HotkeyDescription[] = [
+        { id: 'ssh-jump', name: 'SSH：快速跳转' },
+        { id: 'ssh-tmux-tree', name: 'SSH：tmux 管理' },
+        { id: 'ssh-tasks', name: 'SSH：AI 任务中心' },
+        { id: 'ssh-compose', name: 'SSH：多行输入编辑器' },
         ...commandSlots.map(slot => ({ id: commandId(slot), name: this.translate.instant('SSH command') + ' ' + slot })),
         { id: 'ssh-read-markdown', name: 'SSH：阅读当前窗格最近的 Markdown' },
         { id: 'ssh-upload-clipboard-image', name: 'SSH：上传剪贴板图片（优先图片）' },

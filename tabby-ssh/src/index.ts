@@ -1,10 +1,11 @@
 import { NgModule } from '@angular/core'
+import { WorkbenchComponent, WorkbenchToolbar } from './components/workbench.component'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { NgbModule } from '@ng-bootstrap/ng-bootstrap'
 import { ToastrModule } from 'ngx-toastr'
 import { NgxFilesizeModule } from 'ngx-filesize'
-import TabbyCoreModule, { ConfigProvider, TabRecoveryProvider, HotkeyProvider, TabContextMenuItemProvider, ProfileProvider } from 'tabby-core'
+import TabbyCoreModule, { ToolbarButtonProvider, ConfigProvider, TabRecoveryProvider, HotkeyProvider, TabContextMenuItemProvider, ProfileProvider } from 'tabby-core'
 import { SettingsTabProvider } from 'tabby-settings'
 import TabbyTerminalModule from 'tabby-terminal'
 
@@ -12,6 +13,7 @@ import { SSHProfileSettingsComponent } from './components/sshProfileSettings.com
 import { SSHPortForwardingModalComponent } from './components/sshPortForwardingModal.component'
 import { SSHPortForwardingConfigComponent } from './components/sshPortForwardingConfig.component'
 import { MarkdownPickerComponent } from './components/markdownPicker.component'
+import { SSHComposerComponent } from './components/sshComposer.component'
 import { SSHSettingsTabComponent } from './components/sshSettingsTab.component'
 import { SSHTabComponent } from './components/sshTab.component'
 import { WorkspaceDividerComponent } from './components/workspaceDivider.component'
@@ -44,6 +46,7 @@ import { SFTPTransferDestinationModalComponent } from './components/sftpTransfer
         TabbyTerminalModule,
     ],
     providers: [
+        { provide: ToolbarButtonProvider, useClass: WorkbenchToolbar, multi: true },
         { provide: ConfigProvider, useClass: SSHConfigProvider, multi: true },
         { provide: SettingsTabProvider, useClass: SSHSettingsTabProvider, multi: true },
         { provide: TabRecoveryProvider, useClass: RecoveryProvider, multi: true },
@@ -53,7 +56,9 @@ import { SFTPTransferDestinationModalComponent } from './components/sftpTransfer
         { provide: SFTPContextMenuItemProvider, useClass: CommonSFTPContextMenu, multi: true },
     ],
     declarations: [
+        WorkbenchComponent,
         MarkdownPickerComponent,
+        SSHComposerComponent,
         SSHProfileSettingsComponent,
         SFTPDeleteModalComponent,
         SFTPCreateDirectoryModalComponent,

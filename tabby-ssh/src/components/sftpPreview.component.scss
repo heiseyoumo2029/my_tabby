@@ -9,6 +9,15 @@ img {
     height: auto;
 }
 
+.source {
+    user-select: text;
+    white-space: pre;
+    overflow: visible;
+    color: inherit;
+    tab-size: 4;
+    mark { background: #ffd770; color: #231800; }
+}
+
 // innerHTML descendants don't receive Angular's emulated style attribute.
 // Keep the trusted local stylesheet scoped to this component's article.
 :host ::ng-deep .markdown-document {

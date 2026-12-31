@@ -1,0 +1,16 @@
+.results { max-height: 54vh; overflow: auto; overscroll-behavior: contain; }
+.decision { padding: 1rem; border: 1px solid var(--bs-border-color, #7776); border-radius: 6px; }
+.result, .group, .tools { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
+.group { background: #8882; font-weight: 600; margin-top: .5rem; }
+.window { margin: .15rem 0 0 1rem; }
+.indent { margin-left: 2rem; }
+.tools { margin-left: auto; padding-right: .5rem; }
+.tools button, .pick { background: none; color: inherit; border: 0; text-align: left; }
+.tools button { padding: .25rem .4rem; border-radius: 4px; }
+.tools button:hover, .result:hover { background: #8882; }
+.tools .danger { color: var(--bs-danger); }
+.pick { flex: 1 1 15rem; min-width: 0; padding: .55rem .7rem; overflow-wrap: anywhere; }
+.pick > * { display: block; }
+small { opacity: .84; overflow-wrap: anywhere; }
+.result { border-left: 3px solid transparent; border-bottom: 1px solid #8883; }
+.selected { background: #448aff20; border-left-color: var(--bs-primary, #448aff); }

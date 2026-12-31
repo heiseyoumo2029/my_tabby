@@ -23,7 +23,7 @@ class SplitTabComponent {
 const modalMember = name => method('tabby-ssh/src/components/sftpTransferDestinationModal.component.ts', 'SFTPTransferDestinationModalComponent', name)
 const closeFromButton = method('tabby-core/src/components/tabHeader.component.ts', 'TabHeaderComponent', 'closeFromButton')
 const terminalMouse = method('tabby-terminal/src/api/baseTerminalTab.component.ts', 'BaseTerminalTabComponent', 'attachTermContainerHandlers')
-const panelMethods = ['history', 'cursor', 'navigate', 'showLocation', 'stepHistory', 'backToFiles',
+const panelMethods = ['history', 'cursor', 'documents', 'selectDocument', 'closeDocument', 'navigate', 'showLocation', 'stepHistory', 'backToFiles',
     'canGoForward', 'canGoBack', 'close'].map(name => method('tabby-ssh/src/components/sftpPanel.component.ts', 'SFTPPanelComponent', name)).join('\n')
 const program = `class Copy { ${copy} ${focus} ${finish} } class Header { ${closeFromButton} } class Panel { ${panelMethods} }
 class TerminalMouse { ${terminalMouse} }

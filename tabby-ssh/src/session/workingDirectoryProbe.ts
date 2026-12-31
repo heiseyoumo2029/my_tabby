@@ -1,4 +1,4 @@
-/** Linux terminal probe (only the explicit fit operation can resize a tmux window), run without a PTY on the interactive SSH transport. */
+/** Linux terminal probe, run without a PTY on the interactive SSH transport. */
 export const WORKING_DIRECTORY_PROBE = String.raw`
 import os, sys, json, subprocess, re
 
@@ -65,6 +65,7 @@ else:
 p = processes.get(session['fg'])
 if not p or p['sid'] != session['sid'] or p['tty'] != session['tty']:
     result(error='Foreground process of this SSH terminal is unavailable', allowReport=True)
+# WORKBENCH_OPERATION
 if p['name'].startswith('tmux'):
     command = [executable or 'tmux'] + (['-S', socket] if socket else [])
     try:

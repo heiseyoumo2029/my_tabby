@@ -18,6 +18,8 @@ import { X11Socket } from './x11'
 import { supportedAlgorithms } from '../algorithms'
 import * as russh from 'russh'
 import { WORKING_DIRECTORY_PROBE } from './workingDirectoryProbe'
+import { WORKBENCH_PROBE } from './workbenchProbe'
+import type { WorkAction, WorkSnapshot } from './workbench'
 
 const WINDOWS_OPENSSH_AGENT_PIPE = '\\\\.\\pipe\\openssh-ssh-agent'
 
@@ -415,7 +417,21 @@ export class SSHSession {
         return this.runDirectoryProbe(capture ? 'markdown' : 'path', key ?? '', executable, socket)
     }
 
-    private async runDirectoryProbe (op: 'list'|'path'|'fit'|'refresh'|'watch-bind'|'watch-return'|'markdown', key = '', executable = '', socketPath = '', watch = ''): Promise<{ recent?: string, watch?: string, path?: string, sessions?: string[] }> {
+    async workbench (shell: russh.Channel, socket: string, executable: string, action: WorkAction, id = '', name = ''): Promise<WorkSnapshot> {
+        const key = await this.shellIdentities.get(shell)
+        if (!key || this.destroying || [socket, executable].some(s => s && (!s.startsWith('/') || s.includes('\0')))) {
+            throw new Error('不能确认当前 SSH 标签或 tmux 路径')
+        }
+        const info = await this.runDirectoryProbe('workbench', key, executable, socket, JSON.stringify([action, id, name]))
+        if (!info.focus || typeof info.path !== 'string' || !Array.isArray(info.panes) ||
+            info.panes.some(p => !p || !/^\d+:\$\d+:@\d+:%\d+:\d+$/.test(p.id) ||
+                [p.session, p.window, p.index, p.title, p.command, p.path].some(s => typeof s !== 'string'))) {
+            throw new Error('无法识别远端工作区数据')
+        }
+        return { focus: info.focus, panes: info.panes, path: info.path }
+    }
+
+    private async runDirectoryProbe (op: 'list'|'path'|'fit'|'refresh'|'watch-bind'|'watch-return'|'markdown'|'workbench', key = '', executable = '', socketPath = '', watch = ''): Promise<Partial<WorkSnapshot> & { recent?: string, watch?: string, sessions?: string[] }> {
         if (!(this.ssh instanceof russh.AuthenticatedSSHClient)) { throw new Error('SSH is not connected') }
         const ssh = this.ssh
         let channel: russh.Channel|undefined
@@ -435,7 +451,7 @@ export class SSHSession {
             const output = new Promise<string>((resolve, reject) => {
                 const collect = (destination: Buffer[], data: Uint8Array) => {
                     size += data.length
-                    if (size > 65536) { reject(new Error('Working directory probe output too large')) } else { destination.push(Buffer.from(data)) }
+                    if (size > (op === 'workbench' ? 1024 * 1024 : 65536)) { reject(new Error('Working directory probe output too large')) } else { destination.push(Buffer.from(data)) }
                 }
                 subscriptions.push(ch.data$.subscribe(data => collect(chunks, data)))
                 subscriptions.push(ch.extendedData$.subscribe(([, data]) => collect(errors, data)))
@@ -444,7 +460,8 @@ export class SSHSession {
             })
             // shell-quote 1.x drops empty argv entries. Encode the argument tuple
             // too: the default socket and executable are both intentionally empty.
-            const encoded = Buffer.from(WORKING_DIRECTORY_PROBE).toString('base64')
+            const script = op === 'workbench' ? WORKING_DIRECTORY_PROBE.replace('# WORKBENCH_OPERATION', () => WORKBENCH_PROBE) : WORKING_DIRECTORY_PROBE
+            const encoded = Buffer.from(script).toString('base64')
             const args = Buffer.from(JSON.stringify([op, key, executable, socketPath, watch])).toString('base64')
             const code = `import base64,json,sys;sys.argv[1:]=json.loads(base64.b64decode('${args}').decode());exec(base64.b64decode('${encoded}'))`
             const command = shellQuote.quote(['python3', '-c', code])

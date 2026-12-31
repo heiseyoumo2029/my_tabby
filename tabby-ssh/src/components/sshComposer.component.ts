@@ -1,0 +1,151 @@
+import { Component, ElementRef, OnDestroy, ViewChild } from '@angular/core'
+import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
+import { ConfigService, HotkeysService, PlatformService } from 'tabby-core'
+import { randomBytes } from 'crypto'
+import { renderMarkdown } from '../session/filePreview'
+import { composeInput } from '../session/workbench'
+import type { SSHTabComponent } from './sshTab.component'
+
+@Component({
+    template: `
+        <div class="modal-header">
+            <h4 class="modal-title">多行输入</h4>
+            <button class="btn btn-link" (click)="modal.dismiss()" aria-label="关闭">×</button>
+        </div>
+        <div class="modal-body">
+            <div class="text-break mb-2">目标：{{target}} · {{destination || '正在确认终端…'}}</div>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+                <select class="form-select flex-fill w-auto" aria-label="插入备忘录" #memo (change)="insert(memo.value); memo.selectedIndex = 0" [disabled]="preview">
+                    <option value="">插入备忘录（仅文本）</option>
+                    <option *ngFor="let item of memos" [value]="item.value">{{item.title}}</option>
+                </select>
+                <button class="btn btn-secondary" (click)="togglePreview()">{{preview ? '继续编辑' : '预览 Markdown'}}</button>
+            </div>
+            <textarea #editor ngbAutofocus class="form-control font-monospace" rows="12" maxlength="65536"
+                spellcheck="false" aria-label="当前标签草稿" [hidden]="preview" [(ngModel)]="text" [readOnly]="busy"
+                (compositionstart)="composing = true" (compositionend)="composing = false"
+                (dragover)="$event.preventDefault()" (drop)="drop($event)" (paste)="paste($event)"
+                placeholder="输入或粘贴内容。拖入单个文件或粘贴图片，确认上传后插入临时路径。"></textarea>
+            <article *ngIf="preview" class="markdown-document" style="max-height:42vh;overflow:auto" [innerHTML]="html"></article>
+            <small>草稿仅保存在当前 SSH 标签的内存中。关闭标签后清除。仅插入不附加回车。</small>
+            <div class="text-warning text-break mt-2" role="alert" *ngIf="error">{{error}}</div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-link" (click)="copy()">复制</button>
+            <button class="btn btn-secondary" (click)="modal.close()" [disabled]="busy">保存草稿</button>
+            <button class="btn btn-primary" (click)="send(false)" [disabled]="busy || composing || !identity">仅插入</button>
+            <button class="btn btn-outline-warning" (click)="send(true)" [disabled]="busy || composing || !identity">发送并执行…</button>
+        </div>`,
+    styleUrls: ['./sftpPreview.component.scss'],
+})
+export class SSHComposerComponent implements OnDestroy {
+    @ViewChild('editor') editor: ElementRef<HTMLTextAreaElement>
+    tab: SSHTabComponent
+    text = ''
+    target = ''
+    destination = ''
+    identity = ''
+    error = ''
+    html = ''
+    preview = false
+    composing = false
+    busy = false
+    memos: { title: string, value: string }[] = []
+    private closed = false
+    private current: () => boolean
+    private identify: () => Promise<string>
+
+    constructor (public modal: NgbActiveModal, private platform: PlatformService, private keys: HotkeysService, private config: ConfigService) {}
+
+    async ngOnInit (): Promise<void> {
+        this.keys.disable()
+        const tab = this.tab, session = tab.session, ssh = tab.sshSession, shell = session?.shell
+        const socket = tab.tmuxSocketPath, exe = tab.tmuxExecutablePath
+        this.text = tab.composerDraft
+        this.memos = (this.config.store.terminal.commandMemo ?? []).filter(m => m.kind === 'command')
+        this.target = (ssh?.authUsername || tab.profile.options.user || '?') + '@' + tab.profile.options.host + ':' + (tab.profile.options.port ?? 22)
+        this.current = () => !this.closed && tab.hasFocus && tab.terminalInputEnabled && !tab.activeKIPrompt && !tab.fileLayout &&
+            !!ssh?.open && !!session?.open && !!shell && session === tab.session && ssh === tab.sshSession && session.shell === shell &&
+            tab.tmuxSocketPath === socket && tab.tmuxExecutablePath === exe
+        this.identify = async () => {
+            if (!this.current()) { throw new Error('目标已变化或只读，请重新打开编辑器') }
+            const result = await ssh!.workbench(shell!, socket, exe, 'focus')
+            if (!this.current() || this.identity && this.identity !== result.focus) { throw new Error('目标终端或 tmux 窗格已变化，未发送') }
+            return result.focus
+        }
+        try {
+            this.identity = await this.identify()
+            this.destination = this.identity.startsWith('ssh:') ? 'SSH' : 'tmux ' + this.identity.split(':').slice(1,4).join(' / ')
+        } catch (e) { this.destination = '仅编辑'; this.error = e.message }
+    }
+
+    ngOnDestroy (): void {
+        this.closed = true
+        this.keys.enable()
+        this.tab.composerDraft = this.text
+    }
+
+    copy (): void { this.platform.setClipboard({ text: this.text }) }
+
+    togglePreview (): void {
+        if (!this.preview) { this.html = renderMarkdown(this.text) }
+        this.preview = !this.preview
+    }
+
+    insert (value: string): void {
+        if (!value || this.closed || this.text.length + value.length > 65536) { return }
+        const el = this.editor.nativeElement
+        el.setRangeText(value, el.selectionStart, el.selectionEnd, 'end')
+        this.text = el.value
+        el.focus()
+    }
+
+    drop (e: DragEvent): void {
+        e.preventDefault()
+        e.stopPropagation()
+        const files = e.dataTransfer?.files
+        if (files?.length === 1) { void this.upload(files[0]) } else { this.error = '请拖入单个文件' }
+    }
+
+    paste (e: ClipboardEvent): void {
+        if (e.clipboardData?.getData('text/plain')) { return }
+        const file = e.clipboardData?.files[0]
+        if (file?.type.startsWith('image/')) { e.preventDefault(); void this.upload(file) }
+    }
+
+    private async upload (file: File): Promise<void> {
+        if (this.busy || !this.identity) { return }
+        if (!file.size || file.size > 16 * 1024 * 1024) { this.error = '附件应为 1 字节至 16 MiB 的普通文件'; return }
+        this.busy = true
+        this.error = ''
+        try {
+            const path = '/tmp/tabby-draft-' + randomBytes(16).toString('hex') + (/\.[a-z0-9]{1,12}$/i.exec(file.name)?.[0] ?? '')
+            const answer = await this.platform.showMessageBox({ type: 'warning', message: '上传附件至 ' + this.target + '？',
+                detail: file.name + ' → ' + path + '（远端临时文件需自行清理）', buttons: ['取消', '上传'], defaultId: 0, cancelId: 0 })
+            if (answer.response !== 1) { return }
+            const data = new Uint8Array(await file.arrayBuffer())
+            await this.identify()
+            const sftp = await this.tab.sshSession!.openSFTP()
+            if (!this.current()) { return }
+            await sftp.uploadBuffer(path, data)
+            if (!this.closed) { this.insert(path) }
+        } catch (e) { this.error = e.message } finally { this.busy = false }
+    }
+
+    async send (execute: boolean): Promise<void> {
+        if (this.busy || this.composing || !this.identity) { return }
+        this.busy = true
+        this.error = ''
+        try {
+            const text = this.text
+            if (execute && (await this.platform.showMessageBox({ type: 'warning', message: '发送并附加回车？',
+                detail: this.target + ' · ' + this.destination + '\n' + text.slice(0, 800), buttons: ['取消', '发送并执行'], defaultId: 0, cancelId: 0 })).response !== 1) { return }
+            await this.identify()
+            if (!document.hasFocus() || !this.current() || text !== this.text) { throw new Error('焦点或草稿已变化，未发送') }
+            const bracketed = this.config.store.terminal.bracketedPaste && this.tab.frontend?.supportsBracketedPaste()
+            this.tab.sendInput(composeInput(text, execute, !!bracketed))
+            this.text = ''
+            this.modal.close()
+        } catch (e) { this.error = e.message } finally { this.busy = false }
+    }
+}

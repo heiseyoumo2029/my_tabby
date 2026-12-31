@@ -1,5 +1,8 @@
+import { FileRef, pathLinks, resolveFileRef } from '../session/pathLinks'
+import { previewType } from '../session/filePreview'
 import { markdownCandidates, remoteMarkdownPath } from '../session/recentMarkdown'
 import { MarkdownPickerComponent } from './markdownPicker.component'
+import { SSHComposerComponent } from './sshComposer.component'
 import type { SFTPFile, SFTPSession } from '../session/sftp'
 import { PaneAttention } from '../session/paneAttention'
 import { randomBytes } from 'crypto'
@@ -102,6 +105,9 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                 return
             }
             switch (hotkey) {
+                case 'ssh-compose':
+                    this.openComposer()
+                    break
                 case 'ssh-read-markdown':
                     if (this.heldCommand !== hotkey && !this.activeKIPrompt && !this.ngbModal.hasOpenModals() &&
                         document.activeElement === this.element.nativeElement.querySelector('.content .xterm-helper-textarea')) {
@@ -146,6 +152,10 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
 
         this.subscribeUntilDestroyed(this.hotkeys.hotkeyOff$, id => {
             if (this.heldCommand === id) { this.heldCommand = null }
+        })
+        this.frontendReady$.subscribe(() => {
+            // Before generic file linkifiers: an SSH path must not open a local file.
+            if (!this.disposed) { this.installPathLinks() }
         })
         super.ngOnInit()
         this.subscribeUntilDestroyed(this.blurred$, () => {
@@ -260,7 +270,66 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         return session
     }
 
-    quickDocument: { file: SFTPFile, sftp: SFTPSession }|null = null
+    composerDraft = ''
+
+    openComposer (): void {
+        if (this.disposed || this.activeKIPrompt || this.readOnly || !this.session?.open || this.ngbModal.hasOpenModals()) { return }
+        this.focusPathTerminal()
+        if (!this.hasFocus || this.fileLayout) { return }
+        const modal = this.ngbModal.open(SSHComposerComponent, { size: 'lg', backdrop: 'static' })
+        modal.componentInstance.tab = this
+        modal.hidden.subscribe(() => {
+            if (!this.disposed && this.hasFocus && !this.fileLayout && !this.ngbModal.hasOpenModals()) { this.focusPathTerminal() }
+        })
+    }
+
+    private installPathLinks (): void {
+        if (!(this.frontend instanceof XTermFrontend)) { return }
+        const terminal = this.frontend.xterm
+        const provider = terminal.registerLinkProvider({
+            provideLinks: (y, done) => {
+                const row = terminal.buffer.active.getLine(y - 1)
+                if (!row || !this.config.store.ssh.remotePathLinks) { done(undefined); return }
+                const session = this.session
+                done(pathLinks(row).map(link => ({
+                    text: link.text, range: { start: { x: link.start, y }, end: { x: link.end, y } },
+                    activate: event => {
+                        if (event.button !== 0 || !(event.ctrlKey || event.metaKey) || session !== this.session ||
+                            !this.config.store.ssh.remotePathLinks || this.ngbModal.hasOpenModals()) { return }
+                        event.preventDefault()
+                        this.zone.run(() => { void this.readFileLink(link.ref) })
+                    },
+                })))
+            },
+        })
+        this.destroyed$.subscribe(() => provider.dispose())
+    }
+
+    private async readFileLink (ref: FileRef): Promise<void> {
+        const ssh = this.sshSession, session = this.session
+        if (!ssh?.open || !session?.open || !this.hasFocus || this.activeKIPrompt) { return }
+        const gen = ++this.markdownGeneration
+        const live = () => gen === this.markdownGeneration && this.hasFocus && !this.disposed &&
+            session === this.session && session.open && ssh === this.sshSession && ssh.open
+        try {
+            const cwd = ref.path.startsWith('/') ? null : await this.resolveCurrentWorkingDirectory()
+            const full = resolveFileRef(ref, cwd)
+            if (!live()) { return }
+            const sftp = await ssh.openSFTP()
+            if (!live()) { return }
+            const file = await sftp.stat(full)
+            if (!live()) { return }
+            if (!file.isDirectory && (!file.isRegular || !previewType(file.name))) {
+                throw new Error('仅支持目录、代码、Markdown 和常用图片')
+            }
+            if (this.layout === 'terminal') { this.setLayout(this.lastSplit) }
+            this.quickDocument = { file, sftp, line: ref.line }
+        } catch (e) {
+            if (live()) { this.notifications.error('不能打开远端路径：' + e.message) }
+        }
+    }
+
+    quickDocument: { file: SFTPFile, sftp: SFTPSession, line?: number }|null = null
     private markdownGeneration = 0
     private readingMarkdown = false
 
@@ -336,80 +405,114 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         } finally { this.readingMarkdown = false }
     }
 
-    watching = false
+    readonly watches = new Map<string, {
+        muted: boolean, note: string, bell: () => void, stop: () => void
+    }>()
+    get watching (): boolean { return this.watches.size > 0 }
     private watchGeneration = 0
     private watchBell?: { unsubscribe (): void }
-    private watchTimer?: ReturnType<typeof setTimeout>
-    private watchLabel (reason: string, visit: () => void): void {
-        this.zone.run(() => {
-            const label = this.profile.options.host + ' · ' + reason
-            this.attention = { label, visit }
-            this.notifications.notice(label)
-        })
+    private attentionId = ''
+
+    stopWatching (id?: string): void {
+        if (!id) { this.watchGeneration++ }
+        for (const [key, watch] of this.watches) {
+            if (!id || id === key) {
+                watch.stop()
+                this.watches.delete(key)
+            }
+        }
+        if (!this.watching) {
+            this.watchBell?.unsubscribe()
+            this.watchBell = undefined
+        }
+        if (!id || id === this.attentionId) { this.attention = null }
     }
 
-    stopWatching (): void {
-        this.watchGeneration++
-        this.watching = false
-        this.watchBell?.unsubscribe()
-        this.watchBell = undefined
-        clearTimeout(this.watchTimer)
-        this.attention = null
-    }
-
-    async watchCurrentPane (): Promise<void> {
-        this.stopWatching()
+    async watchCurrentPane (requested?: string): Promise<void> {
         const ssh = this.sshSession, shell = this.session?.shell
         if (!ssh || !shell) { return }
         const gen = this.watchGeneration, socket = this.tmuxSocketPath, exe = this.tmuxExecutablePath
-        const valid = () => gen === this.watchGeneration && !this.disposed && this.session?.shell === shell && this.sshSession === ssh
-        this.watching = true
+        const attached = () => gen === this.watchGeneration && !this.disposed && this.session?.shell === shell &&
+            this.sshSession === ssh && this.tmuxSocketPath === socket && this.tmuxExecutablePath === exe
         try {
-            const id = await ssh.bindWatch(shell, socket, exe)
+            const id = requested ?? await ssh.bindWatch(shell, socket, exe)
+            if (!attached() || this.watches.has(id)) { return }
+            if (this.watches.size >= 8) { throw new Error('一个标签最多同时关注 8 个窗格') }
             const tracker = new PaneAttention(id, Date.now())
+            let timer: ReturnType<typeof setTimeout>|undefined
+            const watch = { muted: false, note: '', bell: () => notify('当前 tmux 客户端响铃'), stop: () => clearTimeout(timer) }
+            this.watches.set(id, watch)
+            const valid = () => this.watches.get(id) === watch && attached()
             const visit = async () => {
-                this.attention = null
+                if (!valid() || !this.hasFocus) { return }
+                if (this.attentionId === id) { this.attention = null }
                 this.setLayout('terminal')
-                if (!valid() || this.readOnly) { return }
+                if (this.readOnly) { return }
                 try {
                     if ((await this.platform.showMessageBox({ type: 'warning', message: '定位到关注的 tmux 窗格 ' + id.split(':')[3] + '？',
-                        detail: '同一 tmux 会话或窗口的其他客户端也可能看到切换。', buttons: ['取消', '定位'], defaultId: 0, cancelId: 0 })).response === 1 && valid() && !this.readOnly) {
-                        await ssh.bindWatch(shell, socket, exe, id)
+                        detail: '同一 tmux 会话或窗口的其他客户端也可能看到切换。', buttons: ['取消', '定位'], defaultId: 0, cancelId: 0 })).response === 1 &&
+                        valid() && this.hasFocus && !this.readOnly) {
+                        await ssh.workbench(shell, socket, exe, 'jump', id)
                     }
                 } catch (e) { this.notifications.error(e.message) }
             }
-            if (!valid()) { return }
-            let lastBell = 0
-            this.watchBell = this.frontend?.bell$.subscribe(async () => {
-                if (!valid() || Date.now() - lastBell < 5000) { return }
-                lastBell = Date.now()
-                try {
-                    if (await ssh.bindWatch(shell, socket, exe) === id && valid()) {
-                        this.watchLabel('当前 tmux 客户端响铃 · ' + id.split(':')[3], visit)
-                    }
-                } catch { /* Unattributable bell: do not redirect a notification. */ }
-            })
-            const poll = async () => {
+            const notify = (note: string) => {
                 if (!valid()) { return }
+                watch.note = note
+                if (watch.muted || (this.attention && note.includes('安静'))) { return }
+                this.zone.run(() => {
+                    const label = this.profile.options.host + ' · ' + id.split(':')[3] + ' · ' + note
+                    this.attentionId = id
+                    this.attention = { label, visit }
+                    this.notifications.notice(label)
+                    if (this.config.store.ssh.taskNotifications && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                        try {
+                            const popup = new Notification('Tabby · tmux', { body: label })
+                            popup.onclick = () => this.zone.run(() => {
+                                if (!valid()) { return }
+                                this.app.selectTab(this.parent ?? this)
+                                this.focusPathTerminal()
+                                void visit()
+                            })
+                        } catch { /* The in-app badge remains available. */ }
+                    }
+                })
+            }
+            // Attribute a terminal bell once even when several panes are being watched.
+            if (!this.watchBell) {
+                let lastBell = 0
+                this.watchBell = this.frontend?.bell$.subscribe(async () => {
+                    if (!attached() || Date.now() - lastBell < 5000) { return }
+                    lastBell = Date.now()
+                    try {
+                        const current = await ssh.bindWatch(shell, socket, exe)
+                        if (attached()) { this.watches.get(current)?.bell() }
+                    } catch { /* An unbound bell is not actionable. */ }
+                })
+            }
+            const poll = async () => {
+                if (!valid()) {
+                    if (this.watches.get(id) === watch) { this.stopWatching(id) }
+                    return
+                }
                 try {
                     const sample = await ssh.queryTmux(undefined, socket, exe, id)
-                    if (!valid()) { return }
+                    if (this.watches.get(id) !== watch) { return }
                     const note = tracker.sample(sample, Date.now())
-                    if (note && (!this.attention || !note.includes('安静'))) { this.watchLabel(id.split(':')[3] + ' · ' + note, visit) }
-                    this.watchTimer = setTimeout(() => { void poll() }, 5000)
+                    if (note) { notify(note) }
+                    timer = setTimeout(() => { void poll() }, 5000)
                 } catch (e) {
-                    if (valid()) {
-                        this.stopWatching()
-                        this.watchLabel('关注结束：' + String(e.message).slice(0, 100), () => { this.attention = null })
+                    if (this.watches.get(id) === watch) {
+                        if (!watch.muted) { this.notifications.notice('关注结束：' + String(e.message).slice(0, 100)) }
+                        this.stopWatching(id)
                     }
                 }
             }
             await poll()
         } catch (e) {
-            if (valid()) { this.stopWatching(); this.notifications.error('未开始关注：' + e.message) }
+            if (attached()) { this.notifications.error('未开始关注：' + e.message) }
         }
     }
-
     private uploadingImage = false
     private inputGeneration = 0
 

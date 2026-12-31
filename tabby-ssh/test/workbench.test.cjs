@@ -1,0 +1,93 @@
+// Run by the isolated Linux tmux CI jobs, not against user connections.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const ts = require('typescript')
+const path = require('node:path')
+const { test } = require('node:test')
+function load (file, deps = {}) {
+    const src = fs.readFileSync('tabby-ssh/src/' + file + '.ts', 'utf8')
+    const js = ts.transpileModule(src, { compilerOptions: {
+        target: ts.ScriptTarget.ES2021, module: ts.ModuleKind.CommonJS, experimentalDecorators: true,
+    } }).outputText
+    const exports = {}
+    Function('exports', 'require', js)(exports, key => { assert(key in deps, key); return deps[key] })
+    return exports
+}
+const ops = load('session/workbench')
+const { fileRef, resolveFileRef, pathLinks } = load('session/pathLinks', { path })
+const angular = { Component: () => () => {}, Injectable: () => () => {}, ViewChild: () => () => {} }
+const { SSHComposerComponent } = load('components/sshComposer.component', {
+    '@angular/core': angular, crypto: require('node:crypto'), '../session/workbench': ops, '../session/filePreview': {},
+})
+const { WorkbenchComponent } = load('components/workbench.component', {
+    '@angular/core': angular, 'tabby-core': { ToolbarButtonProvider: class {}, SplitTabComponent: class {} },
+    './sshTab.component': {}, '../session/workbench': ops,
+})
+
+test('source paths, line numbers and wide terminal cells do not capture URLs', () => {
+    const cells = ['中', '', '文', '', ...' src/a.ts:128:3 https://example.net/test.md "/tmp/示例 1.md"']
+    const links = pathLinks({ length: cells.length, getCell: x => ({ getChars: () => cells[x], getWidth: () => cells[x] ? 1 : 0 }) })
+    assert.equal(links.length, 2)
+    assert.equal(links[0].start, 6)
+    assert.equal(links[0].end, 5 + 'src/a.ts:128:3'.length)
+    assert.equal(links[0].ref.line, 128)
+    assert.equal(resolveFileRef(links[0].ref, '/work'), '/work/src/a.ts')
+    assert.equal(resolveFileRef(links[1].ref, null), '/tmp/示例 1.md')
+    assert.throws(() => resolveFileRef(fileRef('src/a.ts'), null))
+    for (const raw of ['https://x/a.md', 'file:///etc/a.txt', 'host:/a.md', 'www.example.net/a.md', '//server/x.md', '\x1b/tmp/x.md']) {
+        assert.equal(fileRef(raw), null)
+    }
+})
+
+test('compose preserves IME text, never inserts unprotected newlines or controls', () => {
+    assert.equal(ops.composeInput('中文\r\nhello', false, true), '\x1b[200~中文\nhello\x1b[201~')
+    assert.equal(ops.composeInput('pwd', true, false), 'pwd\r')
+    assert.equal(ops.composeInput('pwd', false, false), 'pwd')
+    for (const s of ['a\rb', 'a\nb', 'a\tb', '\x1b[201~', '\x00', 'x'.repeat(65537)]) {
+        assert.throws(() => ops.composeInput(s, false, false))
+    }
+})
+
+test('composer does not send to a switched pane, read-only tab or replacement session', async () => {
+    global.document = { hasFocus: () => true }
+    let current = '42:$1:@2:%3:4'
+    const sent = []
+    const ssh = { open: true, workbench: async () => ({ focus: current }) }
+    const tab = { composerDraft: '你好', hasFocus: true, terminalInputEnabled: true, profile: { options: {} },
+        session: { shell: {}, open: true }, sshSession: ssh, sendInput: s => sent.push(s) }
+    const ui = new SSHComposerComponent({ close () {} }, {}, { disable () {}, enable () {} }, { store: { terminal: {} } })
+    ui.tab = tab
+    await ui.ngOnInit()
+    ui.composing = true; await ui.send(false); ui.composing = false
+    const original = current
+    current = '42:$1:@2:%9:10'; await ui.send(false)
+    current = original; tab.terminalInputEnabled = false; await ui.send(false)
+    tab.terminalInputEnabled = true; tab.session = { shell: {}, open: true }; await ui.send(false)
+    assert.equal(sent.length, 0)
+    ui.ngOnDestroy()
+    assert.equal(tab.composerDraft, '你好')
+    ui.closed = false
+    await ui.ngOnInit()
+    await ui.send(false)
+    assert.deepEqual(sent, ['你好'])
+    ui.ngOnDestroy()
+    delete global.document
+})
+
+test('search combines host, pane and path, tasks show quiet not success and stale requests fail closed', async () => {
+    const p = { id: '42:$1:@2:%3:4', session: 'build', index: '10.0', path: '/srv/client', command: 'mg:codex', title: '', window: 'dev' }
+    const tab = { watches: new Map(), title: 'work', session: { open: true, shell: {} }, sshSession: { open: true } }
+    const s = { tab, session: tab.session, ssh: tab.sshSession, title: 'VPS-01', panes: [p], path: '', message: '' }
+    const ui = new WorkbenchComponent({}, { tabs: [tab] }, {}, {}, {}, {})
+    ui.sources = [s]
+    ui.query = 'vps 10 codeX client'; ui.rebuild()
+    assert.equal(ui.rows.length, 1)
+    assert.equal(ui.rows[0].pane, p)
+    ui.view = 'tasks'; ui.query = ''; ui.rebuild()
+    assert.equal(ui.rows.length, 1)
+    assert.match(ops.taskLabel({ activity: 50 }, 110), /静默/)
+    tab.readOnly = true
+    await assert.rejects(ui.request(s, 'kill-pane', p.id), /只读/)
+    tab.readOnly = false; tab.session = { open: true, shell: {} }
+    await assert.rejects(ui.request(s, 'jump', p.id), /连接/)
+})

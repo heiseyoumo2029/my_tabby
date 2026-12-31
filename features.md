@@ -10,6 +10,12 @@
 
 ## Current Capabilities
 
+### SSH 工作台第一批（in progress：独立分支，待远端 CI 和桌面验收）
+
+- 入口与快捷键位于 tabby-ssh；复用 SSH 登录终端绑定，按需读取 tmux 元数据，快速查找和树形管理会话、窗口、窗格。切换和写操作核对目标身份并明确确认。
+- AI 任务集中显示活动和独立关注；原生多行编辑器复用 Marked、DOMPurify 和已有 SFTP 上传，防止重连或切换窗格后误投。
+- xterm 路径链接与网页链接分流，SFTP 只读代码行定位和多文档固定。需实机验证 Windows IME、共享客户端和自定义主题，详见[操作说明](docs/ssh-workbench.zh-CN.md)。
+
 ### system 原版配置、独立工作副本及标签高亮（in progress：预览验收）
 
 - Windows 预览工件直接打包应用目录，一次解压。首次启动通过 `app/lib/portable.ts` 保留原用户目录并识别 system；已有便携数据优先。原版直接使用时，命名环境转入独立工作文件。
@@ -133,6 +139,8 @@
 3. 后续考虑自动识别 tmux pane、目录传输和断点续传。
 
 ## Change Log
+
+- 2026-12-31：从 .44 主线创建 preview/ssh-workbench，加入快速跳转、tmux 管理、AI 任务、多行草稿和路径阅读，扩展远端 CI。
 
 - 2026-12-31：增加 20 套组合配色预览、本机应用与撤销、外观随整套环境迁移和 system 独立副本入口；补充色彩可读性、tmux 样式恢复与旧目录优先级用例。
 

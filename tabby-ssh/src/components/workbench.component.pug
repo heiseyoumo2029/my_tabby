@@ -1,0 +1,54 @@
+.modal-header
+    h4.modal-title SSH 工作台
+    button.btn.btn-link(type='button', (click)='modal.dismiss()', [disabled]='busy', aria-label='关闭') ×
+.modal-body
+    .d-flex.gap-2.flex-wrap.mb-2
+        button.btn.btn-sm(type='button', [class.btn-primary]='view === "jump"', (click)='mode("jump")', [disabled]='busy') 快速跳转
+        button.btn.btn-sm(type='button', [class.btn-primary]='view === "tree"', (click)='mode("tree")', [disabled]='busy') tmux 管理
+        button.btn.btn-sm(type='button', [class.btn-primary]='view === "tasks"', (click)='mode("tasks")', [disabled]='busy') AI 任务
+        button.btn.btn-sm.btn-secondary.ms-auto(type='button', (click)='refresh()', [disabled]='loading || busy || !!pending') {{loading ? "读取中…" : "刷新"}}
+    input.form-control.mb-2(ngbAutofocus, aria-label='搜索 SSH 和 tmux', placeholder='服务器、会话、窗口编号、进程或目录 · ↑ ↓ 选择，Enter 跳转', [(ngModel)]='query', (ngModelChange)='rebuild(true)', (keydown)='navigate($event)', [disabled]='busy || !!pending')
+    small.d-block.mb-2(*ngIf='view === "tasks"') 当前已连接的 tmux · 每 10 秒刷新。仅按进程名、窗口名和关注标记筛选；静默不代表已完成或在等待输入。
+    .alert.alert-warning.text-break(*ngIf='error', role='alert') {{error}}
+    .decision(*ngIf='pending as op')
+        strong {{op.label}}？
+        .text-break {{op.row.source?.title}} · {{op.row.title}} · {{op.row.detail}}
+        .text-warning(*ngIf='op.action.startsWith("kill-")') 可能终止运行中的程序、子窗格或整个会话，影响其他客户端。无法撤销。
+        input.form-control.my-2(*ngIf='op.named', [(ngModel)]='name', placeholder='新名称（最多 48 字符）', maxlength='48', [disabled]='busy')
+        .d-flex.gap-2.mt-2
+            button.btn.btn-sm.btn-secondary(type='button', (click)='cancel()', [disabled]='busy') 取消
+            button.btn.btn-sm.btn-primary(type='button', (click)='confirm()', [disabled]='busy', [class.btn-danger]='op.action.startsWith("kill-")') {{busy ? "处理中…" : "确认"}}
+    .results([hidden]='!!pending')
+        p.text-muted(*ngIf='!rows.length') {{loading ? "正在读取已连接标签…" : view === "tasks" ? "暂无匹配的任务。可到 tmux 管理中关注任意窗格。" : "没有匹配结果。"}}
+        ng-container(*ngFor='let row of rows; let i = index')
+            ng-container(*ngIf='row.source as s')
+                ng-container(*ngIf='row.pane as p')
+                    .group(*ngIf='view === "tree" && row.sessionHeader')
+                        button.btn.btn-sm.text-break(type='button', (click)='toggle(s,key(p,true))') {{hidden(s,p,true) ? "▸" : "▾"}} {{s.title}} / {{p.session}}
+                        .tools(*ngIf='!s.tab.readOnly')
+                            button(type='button', (click)='ask(row,"new-session","新建独立会话")') ＋会话
+                            button(type='button', (click)='ask(row,"new-window","新建窗口")') ＋窗口
+                            button(type='button', (click)='ask(row,"rename-session","重命名会话")') 重命名
+                            button.danger(type='button', (click)='ask(row,"kill-session","关闭整个会话")') 关闭会话
+                    .group.window(*ngIf='view === "tree" && row.windowHeader && !hidden(s,p,true)')
+                        button.btn.btn-sm.text-break(type='button', (click)='toggle(s,key(p,false))') {{hidden(s,p,false) ? "▸" : "▾"}} {{p.index.split(".")[0]}}: {{p.window}}
+                        .tools(*ngIf='!s.tab.readOnly')
+                            button(type='button', (click)='ask(row,"rename-window","重命名窗口")') 重命名
+                            button.danger(type='button', (click)='ask(row,"kill-window","关闭整个窗口")') 关闭窗口
+            .result([class.selected]='i === cursor', [class.indent]='view === "tree" && row.pane', *ngIf='!row.pane || !row.source || (!hidden(row.source,row.pane,true) && !hidden(row.source,row.pane,false))')
+                button.pick(type='button', (click)='choose(row)')
+                    small(*ngIf='row.pane && view !== "tree"') {{row.source?.title}}
+                    strong {{row.pane?.active ? "● " : ""}}{{row.title}}
+                    small {{row.detail}}
+                    small(*ngIf='view === "tree" && row.pane?.title') {{row.pane?.title}}
+                ng-container(*ngIf='row.source as s')
+                    .tools(*ngIf='row.pane as p')
+                        small(*ngIf='view === "tasks"') {{status(p)}}
+                        ng-container(*ngIf='view === "tree" && !s.tab.readOnly')
+                            button(type='button', (click)='ask(row,"split-window","拆分窗格")') 分屏
+                            button(type='button', (click)='ask(row,"rename-pane","修改窗格标题")') 标题
+                            button.danger(type='button', (click)='ask(row,"kill-pane","关闭该窗格")') 关闭
+                        button(type='button', (click)='follow(s,p)') {{s.tab.watches.has(p.id) ? "取消关注" : "关注"}}
+                        ng-container(*ngIf='s.tab.watches.get(p.id) as watch')
+                            button(type='button', (click)='watch.muted = !watch.muted') {{watch.muted ? "取消静音" : "静音"}}
+                            small {{watch.note}}

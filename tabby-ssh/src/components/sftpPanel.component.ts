@@ -15,6 +15,8 @@ import { SFTPCreateDirectoryModalComponent } from './sftpCreateDirectoryModal.co
 interface PanelLocation {
     path: string
     file: SFTPFile|null
+    line?: number
+    pinned?: boolean
 }
 
 interface PathSegment {
@@ -42,6 +44,8 @@ export class SFTPPanelComponent {
     @Input() layout: WorkspaceLayout = 'split'
     @Output() layoutChange = new EventEmitter<WorkspaceLayout>()
     preview: SFTPFile|null = null
+    previewLine?: number
+    documents: PanelLocation[] = []
     @Input() session: SSHSession
     @Input() shellSession: SSHShellSession|null = null
     @Input() resolveWorkingDirectory?: () => Promise<string|null>
@@ -83,11 +87,23 @@ export class SFTPPanelComponent {
     }
 
     private openedFromTerminal = false
-    @Input() set quickDocument (request: { file: SFTPFile, sftp: SFTPSession }|null) {
+    @Input() set quickDocument (request: { file: SFTPFile, sftp: SFTPSession, line?: number }|null) {
         if (!request) { return }
         this.openedFromTerminal = true
         this.sftp = request.sftp
-        void this.showLocation({ path: path.dirname(request.file.fullPath), file: request.file }, null)
+        if (request.file.isDirectory) { void this.navigate(request.file.fullPath, false); return }
+        void this.showLocation({ path: path.dirname(request.file.fullPath), file: request.file, line: request.line }, null)
+    }
+
+    selectDocument (doc: PanelLocation): void { void this.showLocation(doc, null) }
+
+    closeDocument (doc: PanelLocation): void {
+        if (doc.pinned) { return }
+        this.documents = this.documents.filter(d => d !== doc)
+        if (doc.file?.fullPath === this.preview?.fullPath) {
+            const next = this.documents[this.documents.length - 1]
+            if (next) { this.selectDocument(next) } else { this.backToFiles() }
+        }
     }
 
     ngOnInit (): void { if (!this.openedFromTerminal) { void this.connect() } }
@@ -183,13 +199,27 @@ export class SFTPPanelComponent {
             this.host.nativeElement.focus({ preventScroll: true })
         }
         this.preview = target.file
+        this.previewLine = target.line
+        if (target.file) {
+            const open = this.documents.find(d => d.file?.fullPath === target.file?.fullPath)
+            if (open) {
+                open.line = target.line
+                open.file = target.file
+            } else {
+                if (this.documents.length >= 12) {
+                    const oldest = this.documents.findIndex(d => !d.pinned)
+                    if (oldest >= 0) { this.documents.splice(oldest, 1) }
+                }
+                if (this.documents.length < 12) { this.documents.push({ ...target, pinned: false }) }
+            }
+        }
         if (index !== null) {
             this.cursor = index
         } else {
             const current = this.history[this.cursor]
-            if (!current || current.path !== target.path || current.file?.fullPath !== target.file?.fullPath) {
+            if (!current || current.path !== target.path || current.file?.fullPath !== target.file?.fullPath || current.line !== target.line) {
                 this.history.splice(this.cursor + 1)
-                this.history.push(target)
+                this.history.push({ ...target })
                 if (this.history.length > 100) { this.history.shift() }
                 this.cursor = this.history.length - 1
             }

@@ -1,5 +1,15 @@
 h3 SSH
 
+label.d-block
+    input.me-2(type="checkbox", [(ngModel)]="config.store.ssh.workbenchEnabled", (ngModelChange)="config.save()")
+    | 启用 SSH 工作台（打开时读取已连接标签的 tmux 元数据）
+label.d-block
+    input.me-2(type="checkbox", [(ngModel)]="config.store.ssh.taskNotifications", (ngModelChange)="config.save()")
+    | 关注的窗格发送桌面通知（需要系统允许通知）
+label.d-block.mb-3
+    input.me-2(type="checkbox", [(ngModel)]="config.store.ssh.remotePathLinks", (ngModelChange)="config.save()")
+    | Ctrl + 点击终端路径，在当前 SSH 的 SFTP 中只读打开
+
 .form-line
     .header
         label.title(for='ssh-image-paste') 图片粘贴

@@ -33,6 +33,7 @@ const types = new Map(Object.entries({
 }))
 
 export function previewType (name: string): string|null {
+    if (/^(?:Dockerfile|Makefile)$|\.(?:tsx?|jsx?|mjs|cjs|py|go|rs|java|kt|sh|bash|c|h|cpp|hpp|cs|rb|php|css|scss|html?|xml|vue|sql|ya?ml|toml|json|ini|conf|log|txt|diff|patch)$/i.test(name)) { return 'code' }
     return types.get(/\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '') ?? null
 }
 

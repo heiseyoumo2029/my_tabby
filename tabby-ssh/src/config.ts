@@ -6,6 +6,9 @@ export class SSHConfigProvider extends ConfigProvider {
     defaults = {
         ssh: {
             warnOnClose: false,
+            workbenchEnabled: true,
+            taskNotifications: false,
+            remotePathLinks: true,
             autoFitTmuxWindow: true,
             imagePasteMode: 'smart',
             tmuxAppearance: null,
@@ -18,6 +21,10 @@ export class SSHConfigProvider extends ConfigProvider {
             verifyHostKeys: true,
         },
         hotkeys: {
+            'ssh-jump': ['Ctrl-P'],
+            'ssh-tmux-tree': ['Ctrl-Alt-P'],
+            'ssh-tasks': ['Ctrl-Alt-J'],
+            'ssh-compose': ['Ctrl-Alt-E'],
             'ssh-read-markdown': ['Ctrl-Alt-M'],
             'ssh-upload-clipboard-image': ['Ctrl-Alt-V'],
             'restart-ssh-session': [],

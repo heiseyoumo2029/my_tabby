@@ -93,6 +93,15 @@
 :host > .body { min-height: 0; }
 
 .workspace-history { flex: none; }
+.document-tabs {
+    display: flex;
+    flex: none;
+    overflow-x: auto;
+    border-bottom: 1px solid #8884;
+    > div { border-right: 1px solid #8884; }
+    .current { background: #448aff20; box-shadow: inset 0 -2px var(--bs-primary); }
+    button { max-width: 14rem; padding: .35rem; }
+}
 .preview-nav {
     flex: none;
     display: flex;
