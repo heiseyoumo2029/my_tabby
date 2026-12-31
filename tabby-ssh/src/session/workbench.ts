@@ -11,12 +11,14 @@ export interface WorkPane {
     dead: boolean
 }
 
-export type WorkAction = 'list'|'focus'|'jump'|'new-session'|'new-window'|'split-window'|
+export type WorkAction = 'list'|'focus'|'prompt'|'jump'|'new-session'|'new-window'|'split-window'|
     'rename-session'|'rename-window'|'rename-pane'|'kill-session'|'kill-window'|'kill-pane'
 
 export interface WorkSnapshot {
     panes: WorkPane[]
     focus: string
+    guard?: string
+    waiting?: boolean
     path: string
 }
 

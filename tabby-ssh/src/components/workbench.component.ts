@@ -31,9 +31,9 @@ export class WorkbenchToolbar extends ToolbarButtonProvider {
     constructor (private dialogs: NgbModal, hotkeys: HotkeysService, private config: ConfigService) {
         super()
         hotkeys.hotkey$.subscribe(id => {
-            if (id === 'ssh-jump') { this.open('jump') }
-            if (id === 'ssh-tmux-tree') { this.open('tree') }
-            if (id === 'ssh-tasks') { this.open('tasks') }
+            const view = id === 'ssh-jump' ? 'jump' : id === 'ssh-tmux-tree' ? 'tree' : id === 'ssh-tasks' ? 'tasks' : null
+            // xterm must finish consuming the hotkey before the modal disables it.
+            if (view) { queueMicrotask(() => this.open(view)) }
         })
     }
 
@@ -46,18 +46,21 @@ export class WorkbenchToolbar extends ToolbarButtonProvider {
     }
 
     private open (view: View): void {
-        if (!this.config.store.ssh.workbenchEnabled || this.dialogs.hasOpenModals()) { return }
+        if (this.dialogs.hasOpenModals()) { return }
         const ref = this.dialogs.open(WorkbenchComponent, { size: 'lg' })
         ref.componentInstance.view = view
+        ref.componentInstance.queryRemote = this.config.store.ssh.workbenchEnabled
     }
 }
 
 @Component({
+    selector: 'ssh-workbench',
     templateUrl: './workbench.component.pug',
     styleUrls: ['./workbench.component.scss'],
 })
 export class WorkbenchComponent implements OnDestroy {
     view: View = 'jump'
+    queryRemote = true
     query = ''
     sources: Source[] = []
     rows: Row[] = []
@@ -115,6 +118,7 @@ export class WorkbenchComponent implements OnDestroy {
     async refresh (): Promise<void> {
         if (this.loading || this.stopped || this.pending || this.busy) { return }
         clearTimeout(this.timer)
+        if (!this.queryRemote) { this.rebuild(); return }
         this.loading = true
         this.rebuild()
         const queue = [...this.sources]
@@ -141,7 +145,7 @@ export class WorkbenchComponent implements OnDestroy {
 
     private schedule (): void {
         clearTimeout(this.timer)
-        if (!this.stopped && this.view === 'tasks' && !this.pending) {
+        if (!this.stopped && this.queryRemote && this.view === 'tasks' && !this.pending) {
             this.timer = setTimeout(() => { void this.refresh() }, 10000)
         }
     }
@@ -211,6 +215,7 @@ export class WorkbenchComponent implements OnDestroy {
     async choose (row: Row): Promise<void> {
         if (this.busy || this.pending) { return }
         const s = row.source
+        if (row.pane && s && (this.hidden(s, row.pane, true) || this.hidden(s, row.pane, false))) { return }
         if (!s || row.pane && !row.pane.active) {
             this.ask(row, 'jump', s ? '定位窗格（共享客户端也可能切换）' : '打开已保存的 SSH 连接')
             return

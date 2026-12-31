@@ -106,7 +106,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             }
             switch (hotkey) {
                 case 'ssh-compose':
-                    this.openComposer()
+                    queueMicrotask(() => { if (this.hasFocus) { this.openComposer() } })
                     break
                 case 'ssh-read-markdown':
                     if (this.heldCommand !== hotkey && !this.activeKIPrompt && !this.ngbModal.hasOpenModals() &&
@@ -312,7 +312,26 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         const live = () => gen === this.markdownGeneration && this.hasFocus && !this.disposed &&
             session === this.session && session.open && ssh === this.sshSession && ssh.open
         try {
-            const cwd = ref.path.startsWith('/') ? null : await this.resolveCurrentWorkingDirectory()
+            let cwd: string|null = null
+            if (!ref.path.startsWith('/')) {
+                if (this.directoryMode === 'auto' && session.shell && this.frontend?.isAlternateScreenActive()) {
+                    // The clicked text can be in an inactive pane. Don't assume the
+                    // active directory when the visible window has several roots.
+                    const ctx = await ssh.workbench(session.shell, this.tmuxSocketPath, this.tmuxExecutablePath, 'list')
+                    if (!live()) { return }
+                    const win = ctx.focus.split(':').slice(0, 3).join(':') + ':'
+                    const roots = new Set(ctx.panes.filter(p => p.id.startsWith(win)).map(p => p.path))
+                    cwd = ctx.path
+                    if (roots.size > 1) {
+                        const options = [ctx.path, ...Array.from(roots).filter(p => p !== ctx.path)]
+                        if (options.length > 8) { throw new Error('当前窗口有多个工作目录，请手动选择 tmux 窗格') }
+                        const answer = await this.platform.showMessageBox({ type: 'warning',
+                            message: '请选择相对路径的工作目录', detail: ref.path, buttons: ['取消', ...options], defaultId: 0, cancelId: 0 })
+                        if (!live() || !answer.response) { return }
+                        cwd = options[answer.response - 1]
+                    }
+                } else { cwd = await this.resolveCurrentWorkingDirectory() }
+            }
             const full = resolveFileRef(ref, cwd)
             if (!live()) { return }
             const sftp = await ssh.openSFTP()
@@ -406,7 +425,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     }
 
     readonly watches = new Map<string, {
-        muted: boolean, note: string, bell: () => void, stop: () => void
+        muted: boolean, note: string, inspectPrompt: boolean, waiting: boolean, bell: () => void, stop: () => void
     }>()
     get watching (): boolean { return this.watches.size > 0 }
     private watchGeneration = 0
@@ -440,7 +459,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             if (this.watches.size >= 8) { throw new Error('一个标签最多同时关注 8 个窗格') }
             const tracker = new PaneAttention(id, Date.now())
             let timer: ReturnType<typeof setTimeout>|undefined
-            const watch = { muted: false, note: '', bell: () => notify('当前 tmux 客户端响铃'), stop: () => clearTimeout(timer) }
+            const watch = { muted: false, note: '', inspectPrompt: false, waiting: false,
+                bell: () => notify('当前 tmux 客户端响铃'), stop: () => clearTimeout(timer) }
             this.watches.set(id, watch)
             const valid = () => this.watches.get(id) === watch && attached()
             const visit = async () => {
@@ -500,6 +520,20 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                     if (this.watches.get(id) !== watch) { return }
                     const note = tracker.sample(sample, Date.now())
                     if (note) { notify(note) }
+                    if (watch.inspectPrompt && valid()) {
+                        try {
+                            const state = await ssh.workbench(shell, socket, exe, 'prompt', id)
+                            if (valid() && watch.inspectPrompt) {
+                                if (state.waiting && !watch.waiting) { notify('疑似等待确认，请查看窗格') }
+                                watch.waiting = !!state.waiting
+                                if (!watch.waiting && watch.note.startsWith('疑似')) { watch.note = '' }
+                            }
+                        } catch {
+                            watch.inspectPrompt = watch.waiting = false
+                            watch.note = '提示识别不可用，已恢复仅元数据'
+                        }
+                    }
+                    if (this.watches.get(id) !== watch) { return }
                     timer = setTimeout(() => { void poll() }, 5000)
                 } catch (e) {
                     if (this.watches.get(id) === watch) {

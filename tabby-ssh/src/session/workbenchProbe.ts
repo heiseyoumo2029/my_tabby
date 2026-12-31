@@ -33,7 +33,16 @@ try:
     if not re.fullmatch(r'[0-9]+:\$[0-9]+:@[0-9]+:%[0-9]+:[0-9]+', focus):
         result(error='无法确认当前窗格')
     if action == 'focus':
-        result(focus=focus, path='', panes=[])
+        # A pane may stay open while Codex exits back to a shell. Bind the draft
+        # to its foreground program as well, and never paste into synchronized panes.
+        details = run('display-message', '-p', '-c', tty, '-t', target + ':',
+                      identity + '|#{synchronize-panes}|#{pane_in_mode}|#{pane_dead}|#{pane_current_command}').split('|')
+        if len(details) != 5 or details[0] != focus or details[1] not in ('0', 'off') or details[2:4] != ['0', '0']:
+            result(error='窗格已变化、处于复制模式或开启了同步输入，仅允许编辑')
+        leader = processes.get(int(focus.split(':')[-1]))
+        fg = processes.get(leader['fg']) if leader else None
+        if not fg or fg['tty'] != leader['tty']: result(error='无法确认窗格前台进程')
+        result(focus=focus, guard='%s:%s:%s' % (fg['pid'], fg['start'], details[4]), path='', panes=[])
     if action == 'list':
         fmt = '\t'.join([identity, '#{session_name}', '#{window_name}', '#{window_index}.#{pane_index}',
                          '#{pane_title}', '#{pane_current_command}', '#{pane_current_path}', '#{window_activity}', '#{pane_dead}'])
@@ -56,6 +65,11 @@ try:
     selector = sess + ':' + win + '.' + pane
     if run('display-message', '-p', '-t', selector, identity) != wanted:
         result(error='目标窗格已变化，请刷新')
+    if action == 'prompt':
+        # Explicitly opted-in watch only. Never transmit the sampled text.
+        tail = run('capture-pane', '-p', '-t', selector).rstrip().splitlines()[-8:]
+        prompt = re.compile(r'(?:\[y/n\]|\(y/n\)|would you like to (?:proceed|run)|do you want to (?:proceed|allow)|enter to confirm|是否(?:继续|允许|执行)|按回车确认)', re.I)
+        result(focus=focus, path='', panes=[], waiting=any(prompt.search(line[:512]) for line in tail))
     if action.startswith('rename-') or action == 'new-session':
         if not re.fullmatch(r'[\w][\w -]{0,47}', name): result(error='名称只允许字母、数字、中文、下划线、空格和短横线')
     if action == 'jump':

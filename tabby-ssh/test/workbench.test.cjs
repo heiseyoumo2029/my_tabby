@@ -52,7 +52,8 @@ test('composer does not send to a switched pane, read-only tab or replacement se
     global.document = { hasFocus: () => true }
     let current = '42:$1:@2:%3:4'
     const sent = []
-    const ssh = { open: true, workbench: async () => ({ focus: current }) }
+    let guard = 'foreground'
+    const ssh = { open: true, workbench: async () => ({ focus: current, guard }) }
     const tab = { composerDraft: '你好', hasFocus: true, terminalInputEnabled: true, profile: { options: {} },
         session: { shell: {}, open: true }, sshSession: ssh, sendInput: s => sent.push(s) }
     const ui = new SSHComposerComponent({ close () {} }, {}, { disable () {}, enable () {} }, { store: { terminal: {} } })
@@ -61,6 +62,7 @@ test('composer does not send to a switched pane, read-only tab or replacement se
     ui.composing = true; await ui.send(false); ui.composing = false
     const original = current
     current = '42:$1:@2:%9:10'; await ui.send(false)
+    current = original; guard = 'changed'; await ui.send(false); guard = 'foreground'
     current = original; tab.terminalInputEnabled = false; await ui.send(false)
     tab.terminalInputEnabled = true; tab.session = { shell: {}, open: true }; await ui.send(false)
     assert.equal(sent.length, 0)

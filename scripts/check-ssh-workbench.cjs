@@ -1,0 +1,76 @@
+// Runs inside the packaged preview on a disposable Windows runner. Use real Angular
+// templates and modal services, substituting only SSH metadata and terminal I/O.
+module.exports = async function checkWorkbench () {
+    const ng = window.nodeRequire('@angular/core')
+    const { NgbModal } = window.nodeRequire('@ng-bootstrap/ng-bootstrap')
+    const { injector } = ng.getPlatform()._modules[0]
+    const zone = injector.get(ng.NgZone)
+    const modals = injector.get(NgbModal)
+    const plugin = window.pluginModules.find(p => p.pluginName === 'ssh')
+    const component = selector => plugin.ɵmod.declarations.find(c => c.ɵcmp?.selectors?.[0]?.[0] === selector)
+    const check = (ok, msg) => { if (!ok) throw Error(msg) }
+    const flush = async () => {
+        await new Promise(resolve => setTimeout(resolve, 60))
+        injector.get(ng.ApplicationRef).tick()
+    }
+    const open = (selector, props) => zone.run(() => {
+        const ref = modals.open(component(selector), { animation: false })
+        Object.assign(ref.componentInstance, props)
+        return ref
+    })
+    const click = (root, text) => {
+        const button = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === text)
+        check(button && !button.disabled, 'Missing enabled button: ' + text)
+        zone.run(() => button.click())
+    }
+    const ref = open('ssh-workbench', { queryRemote: false })
+    try {
+        await flush()
+        const ui = ref.componentInstance
+        const root = document.querySelector('ssh-workbench')
+        const pane = { id: '245:$1:@1:%6:17', session: 'work', index: '10.2', title: 'job', window: 'client',
+            command: 'mg:codex', path: '/example', active: true, dead: false, activity: 100 }
+        ui.sources = [{ title: 'Fixture SSH', path: '/example', tab: { watches: new Map() }, panes: [pane] }]
+        ui.rebuild(true)
+        await flush()
+        const input = root.querySelector('input')
+        input.value = 'fixture codex 10'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        await flush()
+        check(ui.rows.length === 1 && root.querySelector('.pick').textContent.includes('mg:codex'), 'Search did not locate compound pane query')
+        click(root, 'tmux 管理')
+        await flush()
+        check(root.querySelectorAll('.group').length === 2, 'Missing session/window hierarchy')
+        click(root, '关闭窗口')
+        await flush()
+        check(ui.pending?.action === 'kill-window' && root.querySelector('.decision'), 'Closing a window must require confirmation')
+        click(root, '取消')
+        await flush()
+        click(root, 'AI 任务')
+        await flush()
+        check(root.querySelector('.result').textContent.includes('静默'), 'Idle task must not be labelled successful')
+    } finally { ref.close() }
+    await flush()
+    let focus = '123:$1:@1:%1:4'
+    const output = []
+    const tab = { hasFocus: true, terminalInputEnabled: true, composerDraft: '第一行\n**第二行**', session: { shell: {}, open: true },
+        sshSession: { open: true, workbench: async () => ({ focus, guard: 'fixed' }) }, profile: { options: { host: 'example.invalid' } },
+        sendInput: s => output.push(s) }
+    const editor = open('ssh-composer', { tab })
+    try {
+        await flush()
+        const root = document.querySelector('ssh-composer')
+        check(root.querySelector('textarea').value === tab.composerDraft, 'Lost multiline draft')
+        click(root, '预览 Markdown')
+        await flush()
+        check(root.querySelector('strong')?.textContent === '第二行', 'Draft markdown failed')
+        click(root, '继续编辑')
+        await flush()
+        focus = '123:$1:@1:%2:5'
+        click(root, '仅插入')
+        await flush()
+        check(!output.length && root.querySelector('[role=alert]')?.textContent.includes('变化'), 'Stale pane accepted text')
+    } finally { editor.close() }
+    await flush()
+    check(tab.composerDraft.includes('第二行'), 'Editor discarded unsent draft')
+}

@@ -2,7 +2,7 @@ h3 SSH
 
 label.d-block
     input.me-2(type="checkbox", [(ngModel)]="config.store.ssh.workbenchEnabled", (ngModelChange)="config.save()")
-    | 启用 SSH 工作台（打开时读取已连接标签的 tmux 元数据）
+    | 打开 SSH 工作台时自动读取已连接标签的 tmux 元数据（关闭后可手动加载）
 label.d-block
     input.me-2(type="checkbox", [(ngModel)]="config.store.ssh.taskNotifications", (ngModelChange)="config.save()")
     | 关注的窗格发送桌面通知（需要系统允许通知）

@@ -74,6 +74,25 @@ module.exports = async function checkSftpNavigation () {
         prev.click()
         await flush()
         check(panel.path === '/docs' && !next.disabled, 'Back did not restore directory')
+        const code = { ...file, name: 'index.ts', fullPath: '/docs/index.ts', size: 40 }
+        const chunks = [new TextEncoder().encode('first\n<script>unsafe</script>\nthird'), new Uint8Array()]
+        panel.quickDocument = { file: code, line: 2, sftp: { ...sftp, open: async p => p !== code.fullPath ? sftp.open() : ({
+            read: async () => chunks.shift(), close: async () => {},
+        }) } }
+        await flush()
+        check(host.querySelector('pre.source mark')?.textContent === '<script>unsafe</script>' && !host.querySelector('pre.source script'),
+            'Code preview did not isolate and highlight line two as inert text')
+        const tabs = host.querySelectorAll('.document-tabs > div')
+        check(tabs.length === 2, 'Markdown and source documents should both stay available')
+        const [, pin, close] = tabs[1].querySelectorAll('button')
+        pin.click()
+        await flush()
+        check(close.disabled, 'Pinned document could be closed')
+        pin.click()
+        await flush()
+        close.click()
+        await flush()
+        check(panel.documents.length === 1 && panel.preview?.name === file.name, 'Closing a document should select the remaining tab')
         host.querySelector('.workspace-close').click()
         check(closes === 1, 'Only the explicit close action should exit file management')
     } finally {

@@ -64,6 +64,8 @@ async function main () {
             console.log('Packaged SSH Markdown preview passed')
             await page.evaluate(require('./check-sftp-navigation.cjs'))
             console.log('Packaged SFTP navigation, long preview and scrollable tmux menu passed')
+            await page.evaluate(require('./check-ssh-workbench.cjs'))
+            console.log('Packaged SSH workbench, task center and composer passed')
         }
     } catch (error) {
         console.error('Electron startup diagnostics:', log.slice(-20000))

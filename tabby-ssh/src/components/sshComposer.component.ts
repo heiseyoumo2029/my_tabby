@@ -7,6 +7,7 @@ import { composeInput } from '../session/workbench'
 import type { SSHTabComponent } from './sshTab.component'
 
 @Component({
+    selector: 'ssh-composer',
     template: `
         <div class="modal-header">
             <h4 class="modal-title">多行输入</h4>
@@ -15,7 +16,7 @@ import type { SSHTabComponent } from './sshTab.component'
         <div class="modal-body">
             <div class="text-break mb-2">目标：{{target}} · {{destination || '正在确认终端…'}}</div>
             <div class="d-flex flex-wrap gap-2 mb-2">
-                <select class="form-select flex-fill w-auto" aria-label="插入备忘录" #memo (change)="insert(memo.value); memo.selectedIndex = 0" [disabled]="preview">
+                <select class="form-select flex-fill w-auto" aria-label="插入备忘录" #memo (change)="insert(memo.value); memo.selectedIndex = 0" [disabled]="preview || busy">
                     <option value="">插入备忘录（仅文本）</option>
                     <option *ngFor="let item of memos" [value]="item.value">{{item.title}}</option>
                 </select>
@@ -70,8 +71,9 @@ export class SSHComposerComponent implements OnDestroy {
         this.identify = async () => {
             if (!this.current()) { throw new Error('目标已变化或只读，请重新打开编辑器') }
             const result = await ssh!.workbench(shell!, socket, exe, 'focus')
-            if (!this.current() || this.identity && this.identity !== result.focus) { throw new Error('目标终端或 tmux 窗格已变化，未发送') }
-            return result.focus
+            const identity = result.focus + ':' + (result.guard ?? '')
+            if (!this.current() || this.identity && this.identity !== identity) { throw new Error('目标终端、窗格或前台程序已变化，未发送') }
+            return identity
         }
         try {
             this.identity = await this.identify()
@@ -120,6 +122,7 @@ export class SSHComposerComponent implements OnDestroy {
         this.error = ''
         try {
             const path = '/tmp/tabby-draft-' + randomBytes(16).toString('hex') + (/\.[a-z0-9]{1,12}$/i.exec(file.name)?.[0] ?? '')
+            if (this.text.length + path.length > 65536) { throw new Error('草稿过长，无法插入附件路径') }
             const answer = await this.platform.showMessageBox({ type: 'warning', message: '上传附件至 ' + this.target + '？',
                 detail: file.name + ' → ' + path + '（远端临时文件需自行清理）', buttons: ['取消', '上传'], defaultId: 0, cancelId: 0 })
             if (answer.response !== 1) { return }
