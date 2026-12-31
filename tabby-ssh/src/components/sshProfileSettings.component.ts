@@ -1,3 +1,4 @@
+import { tmuxThemes, tmuxTerminalScheme } from 'tabby-terminal'
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types */
 import { Component, ViewChild } from '@angular/core'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
@@ -16,6 +17,14 @@ import { SSHProfilesService } from '../profiles'
 })
 export class SSHProfileSettingsComponent implements ProfileSettingsComponent<SSHProfile, SSHProfilesService> {
     Platform = Platform
+    quickThemes = tmuxThemes
+    applyTheme (id: string): void {
+        const theme = tmuxThemes.find(t => t.id === id)
+        Object.assign(this.profile, {
+            terminalColorScheme: theme ? tmuxTerminalScheme(theme) : null,
+            color: theme?.accent ?? null,
+        })
+    }
     profile: ProxifiedConfig<FullyDefined<SSHProfile>>
     hasSavedPassword: boolean
 

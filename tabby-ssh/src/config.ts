@@ -1,3 +1,4 @@
+import { baseKeys } from './session/shortcutPlans'
 import { commandSlots, commandId } from './session/shellCommands'
 import { ConfigProvider } from 'tabby-core'
 
@@ -13,6 +14,9 @@ export class SSHConfigProvider extends ConfigProvider {
             imagePasteMode: 'smart',
             tmuxAppearance: null,
             colorPresets: [],
+            directoryBookmarks: [],
+            projects: [],
+            shortcutBackup: null,
             commands: Object.fromEntries(commandSlots.map(n => [n, { text: '', execute: false }])),
             winSCPPath: null,
             agentType: 'auto',
@@ -22,12 +26,7 @@ export class SSHConfigProvider extends ConfigProvider {
             verifyHostKeys: true,
         },
         hotkeys: {
-            'ssh-jump': ['Ctrl-P'],
-            'ssh-tmux-tree': ['Ctrl-Alt-P'],
-            'ssh-tasks': ['Ctrl-Alt-J'],
-            'ssh-compose': ['Ctrl-Alt-E'],
-            'ssh-read-markdown': ['Ctrl-Alt-M'],
-            'ssh-read-pdf': ['Ctrl-Alt-R'],
+            ...baseKeys,
             'ssh-colors': ['Ctrl-Alt-C'],
             'ssh-color-1': ['Ctrl-Alt-1'],
             'ssh-color-2': ['Ctrl-Alt-2'],

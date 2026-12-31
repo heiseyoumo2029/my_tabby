@@ -30,7 +30,17 @@
             button.btn.btn-sm.btn-link(type='button', (click)='filter(""); select(t)') {{t.name}}
             button.btn.btn-sm.btn-secondary(type='button', *ngIf='selection as chosen', [disabled]='colors.busy || t === chosen', (click)='colors.pin(i, chosen)') 将预览存为 {{i+1}}
     details.mt-3
-        summary 常用快捷键 · 在「设置 → 热键」修改
+        summary 快捷键方案与冲突检测 · {{conflicts.length}} 个冲突
+        .d-flex.gap-2.my-2
+            select.form-select.form-select-sm(aria-label='快捷键方案', [ngModel]='plan', (ngModelChange)='previewKeys($event)', [disabled]='busy')
+                option(value='') 当前自定义（在设置 → 热键修改）
+                option(*ngFor='let p of plans', [value]='p') {{p}}
+                option(*ngIf='hasBackup', value='上次自定义') 恢复首次套用前的自定义
+            button.btn.btn-sm.btn-secondary.text-nowrap(type='button', [disabled]='busy || !changes.length || !!conflicts.length', (click)='applyKeys()') 应用键位
+        small 仅改下列工作台键位。检查 Tabby、备忘录与 tmux 默认 Ctrl-B 前缀，不读取远端自定义绑定。
+        div(*ngFor='let line of changes') {{line}}
+        .text-warning(*ngFor='let issue of conflicts') {{issue}}
+        div(role='status') {{message}}
         .d-flex.justify-content-between.my-1(*ngFor='let id of shortcuts')
             span {{label(id)}}
             kbd {{binding(id)}}

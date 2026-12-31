@@ -101,6 +101,14 @@ async function main () {
     assert.equal(doc.querySelector('h1').textContent, 'Heading')
     assert.equal(doc.querySelector('strong').textContent, 'safe')
     assert.equal(doc.querySelector('a,img,script,[src],[href]'), null)
+    const links = []
+    doc.innerHTML = preview.renderMarkdown('[one](../notes/a%20b.md) [web](https://host/evil.md) [bad](javascript:alert.md)', links)
+    assert.deepEqual(links, ['../notes/a b.md'])
+    assert.equal(doc.querySelector('span.doc-ref-0')?.textContent, 'one')
+    assert.equal(doc.querySelector('a,script,[href],[src]'), null)
+    for (const url of ['file:///bad.md', '%2Fetc/hidden.md', '%5C%5Cserver/a.md', 'https%3A//bad/a.md', 'bad%00.pdf', '/bad.md', '%xy.md']) {
+        assert.equal(preview.relativeDocument(url), null)
+    }
     // Presentation must not require attributes, remote resources or trusted HTML.
     doc.innerHTML = preview.renderMarkdown('> quote\n\n| name | value |\n|---|---|\n| a | b |\n\n```js\n<plain>\n```\n\n<input class="remote">')
     assert.equal(doc.querySelector('blockquote').textContent.trim(), 'quote')

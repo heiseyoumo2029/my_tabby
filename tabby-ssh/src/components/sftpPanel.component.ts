@@ -1,10 +1,10 @@
 import * as C from 'constants'
 import { posix as path } from 'path'
 import { Component, Input, Output, EventEmitter, Inject, Optional, ElementRef, HostListener } from '@angular/core'
-import { FileUpload, FileDownload, DirectoryUpload, DirectoryDownload, MenuItemOptions, NotificationsService, PlatformService, TranslateService } from 'tabby-core'
+import { ConfigService, FileUpload, FileDownload, DirectoryUpload, DirectoryDownload, MenuItemOptions, NotificationsService, PlatformService, TranslateService } from 'tabby-core'
 import { SFTPSession, SFTPFile } from '../session/sftp'
 import type { WorkspaceLayout } from './workspaceDivider.component'
-import { previewType } from '../session/filePreview'
+import { previewType, relativeDocument } from '../session/filePreview'
 import { SSHSession } from '../session/ssh'
 import { SSHShellSession } from '../session/shell'
 import { SFTPSortDirection, SFTPSortField, sortSFTPFiles } from '../session/sftpSort'
@@ -12,7 +12,7 @@ import { SFTPContextMenuItemProvider } from '../api'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { SFTPCreateDirectoryModalComponent } from './sftpCreateDirectoryModal.component'
 
-interface PanelLocation {
+export interface PanelLocation {
     path: string
     file: SFTPFile|null
     line?: number
@@ -73,6 +73,8 @@ export class SFTPPanelComponent {
     showFilter = false
     filterText = ''
     tmuxPanes: { id: string, label: string }[] = []
+    recent: string[] = []
+    private savingPlace = false
 
     constructor (
         private host: ElementRef<HTMLElement>,
@@ -80,6 +82,7 @@ export class SFTPPanelComponent {
         private notifications: NotificationsService,
         private translate: TranslateService,
         public platform: PlatformService,
+        private config: ConfigService,
         @Optional() @Inject(SFTPContextMenuItemProvider) protected contextMenuProviders: SFTPContextMenuItemProvider[],
     ) {
         this.contextMenuProviders ??= []
@@ -87,15 +90,63 @@ export class SFTPPanelComponent {
     }
 
     private openedFromTerminal = false
-    @Input() set quickDocument (request: { file: SFTPFile, sftp: SFTPSession, line?: number }|null) {
+    @Input() set quickDocument (request: { file: SFTPFile, sftp: SFTPSession, line?: number, documents?: PanelLocation[] }|null) {
         if (!request) { return }
         this.openedFromTerminal = true
         this.sftp = request.sftp
+        if (request.documents) { this.documents = request.documents }
         if (request.file.isDirectory) { void this.navigate(request.file.fullPath, false); return }
         void this.showLocation({ path: path.dirname(request.file.fullPath), file: request.file, line: request.line }, null)
     }
 
     selectDocument (doc: PanelLocation): void { void this.showLocation(doc, null) }
+
+    private get placeKey (): string {
+        const p = this.session.profile
+        return JSON.stringify([p.id, p.options.host, p.options.port || 22, this.session.authUsername || p.options.user])
+    }
+
+    places (shared: boolean): string[] {
+        const entries = this.config.store.ssh.directoryBookmarks
+        const key = shared ? '*' : this.placeKey
+        if (!Array.isArray(entries)) { return [] }
+        return entries.filter(e => e?.key === key && typeof e.path === 'string' && e.path.startsWith('/') && !e.path.includes('\0'))
+            .map(e => e.path).slice(0, 64)
+    }
+
+    async togglePlace (shared: boolean, folder = this.path): Promise<void> {
+        if (this.savingPlace || !folder.startsWith('/')) { return }
+        const ssh = this.config.store.ssh
+        const key = shared ? '*' : this.placeKey
+        const before = ssh.directoryBookmarks
+        const entries: { key: string, path: string }[] = Array.isArray(before) ? before : []
+        const next = entries.filter(e => e?.key !== key || e.path !== folder)
+        if (next.length === entries.length) {
+            if (this.places(shared).length >= 64) { this.notifications.error('每组最多收藏 64 项'); return }
+            next.unshift({ key, path: folder })
+        }
+        this.savingPlace = true
+        ssh.directoryBookmarks = next
+        try { await this.config.save() } catch {
+            if (ssh.directoryBookmarks === next) { ssh.directoryBookmarks = before }
+            this.notifications.error('收藏保存失败')
+        } finally { this.savingPlace = false }
+    }
+
+    async followLink (name: string): Promise<void> {
+        const current = this.preview, sftp = this.sftp
+        if (!current || relativeDocument(encodeURIComponent(name)) !== name) { return }
+        const full = path.resolve(path.dirname(current.fullPath), name)
+        const version = ++this.navigationVersion
+        try {
+            const file = await sftp.stat(full)
+            if (version !== this.navigationVersion || sftp !== this.sftp || current !== this.preview) { return }
+            if (!file.isRegular || !previewType(file.name)) { throw new Error() }
+            await this.showLocation({ path: path.dirname(full), file }, null)
+        } catch {
+            if (version === this.navigationVersion) { this.notifications.error('无法打开文档：' + full) }
+        }
+    }
 
     closeDocument (doc: PanelLocation): void {
         if (doc.pinned) { return }
@@ -182,6 +233,7 @@ export class SFTPPanelComponent {
                 this.previewTrigger = undefined
             }
             this.path = target.path
+            this.recent = [target.path, ...(this.recent ?? []).filter(p => p !== target.path)].slice(0, 12)
             this.pathChange.next(this.path)
             this.pathSegments = []
             for (let p = this.path; p !== '/' && p !== '.' && path.dirname(p) !== p; p = path.dirname(p)) {

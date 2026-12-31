@@ -428,7 +428,7 @@ export class SSHSession {
                 [p.session, p.window, p.index, p.title, p.command, p.path].some(s => typeof s !== 'string'))) {
             throw new Error('无法识别远端工作区数据')
         }
-        return { focus: info.focus, guard: info.guard, waiting: info.waiting === true, panes: info.panes, path: info.path }
+        return { focus: info.focus, guard: info.guard, waiting: info.waiting === true, finished: info.finished === true, panes: info.panes, path: info.path }
     }
 
     private async runDirectoryProbe (op: 'list'|'path'|'fit'|'refresh'|'watch-bind'|'watch-return'|'markdown'|'workbench', key = '', executable = '', socketPath = '', watch = ''): Promise<Partial<WorkSnapshot> & { recent?: string, watch?: string, sessions?: string[] }> {

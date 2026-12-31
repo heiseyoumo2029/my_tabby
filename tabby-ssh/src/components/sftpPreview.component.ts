@@ -1,4 +1,4 @@
-import { Component, ElementRef, Input, OnChanges, OnDestroy, ViewChild } from '@angular/core'
+import { Component, ElementRef, EventEmitter, Input, OnChanges, OnDestroy, Output, ViewChild } from '@angular/core'
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser'
 import { OPEN_READ } from 'russh'
 import { SFTPFile, SFTPSession } from '../session/sftp'
@@ -9,7 +9,8 @@ import { looksLikePDF, previewLimit, previewType, rasterMatches, readPreview, re
     template: `
         <p *ngIf="loading" translate>Loading</p>
         <div *ngIf="error" class="alert alert-warning">{{error | translate}}</div>
-        <article class="markdown-document" *ngIf="html !== null" [innerHTML]="html"></article>
+        <ssh-markdown-reader *ngIf="html !== null" [html]="html" [links]="links" [item]="item" [sftp]="sftp"
+            (follow)="follow.emit($event)" [reload]="reload"></ssh-markdown-reader>
         <iframe *ngIf="pdf" name="tabby-pdf-preview" [title]="item.name" [src]="pdf" referrerpolicy="no-referrer"></iframe>
         <ng-container *ngIf="code as source">
             <small>{{source.label}}</small>
@@ -23,6 +24,8 @@ export class SFTPPreviewComponent implements OnChanges, OnDestroy {
     @Input() item: SFTPFile
     @Input() sftp: SFTPSession
     @Input() line?: number
+    @Output() follow = new EventEmitter<string>()
+    links: string[] = []
     @ViewChild('match') set match (el: ElementRef<HTMLElement>|undefined) {
         if (el) { requestAnimationFrame(() => el.nativeElement.scrollIntoView({ block: 'center' })) }
     }
@@ -42,21 +45,28 @@ export class SFTPPreviewComponent implements OnChanges, OnDestroy {
         if (this.pdfURL) { URL.revokeObjectURL(this.pdfURL); this.pdfURL = undefined }
     }
 
-    async ngOnChanges (): Promise<void> {
+    reload = async (file: SFTPFile): Promise<void> => {
+        if (file.fullPath === this.item.fullPath) { await this.load(file, true) }
+    }
+
+    ngOnChanges (): Promise<void> { return this.load(this.item, false) }
+
+    private async load (file: SFTPFile, refresh: boolean): Promise<void> {
         const version = ++this.version
         const stale = () => version !== this.version
         this.releasePDF()
-        this.image = this.html = null
+        this.image = null
+        if (!refresh) { this.html = null }
         this.code = null
         this.error = ''
-        this.loading = true
+        this.loading = !refresh
         try {
-            const type = previewType(this.item.name)
+            const type = previewType(file.name)
             if (!type) { throw new Error('Unsupported preview format') }
             if (type === 'application/pdf' && !navigator.pdfViewerEnabled) {
                 throw new Error('当前环境没有内置 PDF 阅读器，请使用下载按钮')
             }
-            const data = await readPreview(() => this.sftp.open(this.item.fullPath, OPEN_READ), this.item.size, previewLimit(type), stale)
+            const data = await readPreview(() => this.sftp.open(file.fullPath, OPEN_READ), file.size, previewLimit(type), stale)
             if (stale() || !data) { return }
             if (type === 'code' || type === 'markdown' && this.line) {
                 if (data.includes(0)) { throw new Error('不支持预览二进制文件') }
@@ -74,13 +84,17 @@ export class SFTPPreviewComponent implements OnChanges, OnDestroy {
                 this.pdfURL = URL.createObjectURL(new Blob([new Uint8Array(data)], { type: 'application/pdf' }))
                 this.pdf = this.sanitizer.bypassSecurityTrustResourceUrl(this.pdfURL)
             } else if (type === 'markdown') {
-                this.html = renderMarkdown(data.toString('utf8'))
+                const links: string[] = []
+                this.html = renderMarkdown(data.toString('utf8'), links)
+                this.links = links
+                if (refresh) { Object.assign(this.item, { size: file.size, modified: file.modified }) }
             } else {
                 if (!rasterMatches(type, data)) { throw new Error('Cannot decode image') }
                 this.image = `data:${type};base64,${data.toString('base64')}`
             }
         } catch (e) {
             if (!stale()) { this.error = e.message }
+            if (refresh && !stale()) { throw e }
         } finally {
             if (!stale()) { this.loading = false }
         }

@@ -1,0 +1,39 @@
+.modal-header
+    h4.modal-title 项目与标签分组
+    button.btn.btn-link(type='button', (click)='modal.close()', aria-label='关闭') ×
+.modal-body
+    .text-break.text-warning(role='alert', *ngIf='error') {{error}}
+    .text-break(role='status') {{message}}
+    fieldset([disabled]='busy || invalid')
+        details.mb-2([open]='!!editing || !projects.length')
+            summary {{editing ? "重新选择标签并更新项目" : "从当前标签创建项目"}}
+            .line
+                input.form-control.w-auto(placeholder='项目名称', maxlength='60', [(ngModel)]='name')
+                input(type='color', title='分组与默认高亮颜色', [(ngModel)]='color')
+                label
+                    input.me-1(type='checkbox', [(ngModel)]='capturePane')
+                    | 读取并记住当前 tmux 窗格
+            .tabs
+                label.d-block.text-break(*ngFor='let row of tabs')
+                    input.me-1(type='checkbox', [(ngModel)]='row.selected', [disabled]='!row.available')
+                    | {{row.tab.profile.name}} · {{row.tab.profile.options.host}} · {{row.tab.sftpPath}} {{row.available ? "" : "（请先保存为 SSH 配置）"}}
+            small 保存连接引用、目录和文档路径、布局及高亮，不另存凭据。修改已有项目会用勾选的标签替换原清单。
+            .line
+                button.btn.btn-primary.btn-sm(type='button', (click)='save()', [disabled]='!name.trim()') {{editing ? "替换项目" : "保存项目"}}
+                button.btn.btn-secondary.btn-sm(type='button', (click)='edit()') {{editing ? "取消修改" : "刷新标签"}}
+        label
+            input.me-1(type='checkbox', [(ngModel)]='restorePane')
+            | 恢复时切换到已保存且身份一致的 tmux 窗格（需已附加）
+        .group(*ngFor='let p of projects', [style.border-left-color]='p.color')
+            .line
+                button.btn.btn-sm.btn-link(type='button', (click)='update(p,{collapsed: !p.collapsed})') {{p.collapsed ? "▸" : "▾"}} {{p.name}} ({{p.entries.length}})
+                button.btn.btn-sm.btn-primary(type='button', (click)='restore(p)') 恢复项目
+                button.btn.btn-sm.btn-secondary(type='button', (click)='restore(p,true)') 重连断开项
+                button.btn.btn-sm.btn-link(type='button', (click)='update(p,{pinned: !p.pinned})') {{p.pinned ? "取消置顶" : "置顶"}}
+                button.btn.btn-sm.btn-link(type='button', (click)='edit(p)') 修改
+                button.btn.btn-sm.btn-link.text-danger(type='button', (click)='update(p,null)') 删除
+            ng-container(*ngIf='!p.collapsed')
+                .line.member(*ngFor='let e of p.entries; index as i', draggable='true', (dragstart)='drag(p,i)', (dragover)='$event.preventDefault()', (drop)='$event.preventDefault(); drop(p,i)')
+                    button.btn.btn-sm.btn-link.me-auto(type='button', (click)='locate(p,i)') {{label(e)}}
+                    button.btn.btn-sm.btn-link(type='button', (click)='move(p,i,i-1)', [disabled]='i === 0') ↑
+                    button.btn.btn-sm.btn-link(type='button', (click)='move(p,i,i+1)', [disabled]='i === p.entries.length-1') ↓

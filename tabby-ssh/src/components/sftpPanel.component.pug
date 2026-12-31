@@ -35,6 +35,18 @@
 
     .breadcrumb-spacer.flex-grow-1.align-self-stretch((dblclick)='editPath()')
 
+    .flex-shrink-0(ngbDropdown, container='body', #placesMenu='ngbDropdown', [autoClose]='"outside"')
+        button.btn.btn-link.btn-sm(ngbDropdownToggle, type='button') ★ 收藏 / 最近
+        .bg-dark.tmux-pane-menu(ngbDropdownMenu)
+            div(*ngFor='let shared of [false,true]')
+                button(ngbDropdownItem, type='button', (click)='togglePlace(shared)') {{places(shared).includes(path) ? "取消收藏" : "收藏当前目录"}} · {{shared ? "跨主机共享路径" : "此连接"}}
+                .d-flex(*ngFor='let folder of places(shared)')
+                    button.text-break.text-wrap(ngbDropdownItem, type='button', (click)='placesMenu.close(); navigate(folder,false)') {{folder}}
+                    button.btn.btn-link.btn-sm(type='button', title='移除收藏', (click)='togglePlace(shared,folder)') ×
+            .dropdown-divider
+            .dropdown-header 最近目录（本面板）
+            button.text-break.text-wrap(ngbDropdownItem, *ngFor='let folder of recent', (click)='placesMenu.close(); navigate(folder,false)') {{folder}}
+
     button.btn.btn-link.btn-sm.flex-shrink-0.d-flex((click)='navigateToShellDirectory()')
         i.fas.fa-crosshairs.me-1
         div(translate) Terminal directory
@@ -113,7 +125,7 @@ ng-container(*ngIf='preview as file')
         strong.text-truncate.me-auto([title]='file.name') {{file.name}}
         button.btn.btn-sm.btn-link(type='button', (click)='downloadItem(file)', translate) Download
     .body.preview-body
-        sftp-preview([item]='file', [sftp]='sftp', [line]='previewLine')
+        sftp-preview([item]='file', [sftp]='sftp', [line]='previewLine', (follow)='followLink($event)')
 
 .body.file-list([hidden]='!!preview', dropZone, (transfer)='uploadOneFolder($event)')
     a.alert.alert-info.d-flex.align-items-center(

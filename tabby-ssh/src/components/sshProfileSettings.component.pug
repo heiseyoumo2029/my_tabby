@@ -295,6 +295,14 @@ ul.nav-tabs(ngbNav, #nav='ngbNav')
     li(ngbNavItem)
         a(ngbNavLink, translate) Colors
         ng-template(ngbNavContent)
+            .form-line
+                .header
+                    .title 连接专属配色
+                    .description 同时设置终端和标签色，重新打开连接生效，不修改远端。
+                select.form-select.w-auto(#colors, (change)='applyTheme(colors.value); colors.value = "pick"', aria-label='连接专属配色')
+                    option(value='pick', disabled, selected) 选择配色…
+                    option(value='') 重置终端与标签色
+                    option(*ngFor='let t of quickThemes', [value]='t.id') {{t.name}}
             color-scheme-selector([(model)]='profile.terminalColorScheme')
 
     li(ngbNavItem)

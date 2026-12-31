@@ -1,0 +1,235 @@
+import { Component, OnDestroy } from '@angular/core'
+import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
+import { AppService, ConfigService, HotkeysService, PlatformService, ProfilesService } from 'tabby-core'
+import { checkedProjects, endpoint, Project, ProjectEntry, projectEntry } from '../session/projects'
+import { sshTabs } from './dualFiles.component'
+import { SSHTabComponent } from './sshTab.component'
+import type { SSHProfile } from '../api'
+
+@Component({
+    selector: 'ssh-projects',
+    templateUrl: './projects.component.pug',
+    styles: [`
+        .modal-body { max-height:72vh; overflow:auto; }
+        .group { border-left:4px solid; padding-left:.5rem; margin:.75rem 0; }
+        .line { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; padding:.25rem; }
+        .member { border-bottom:1px solid #8883; cursor:grab; }
+        .member button { text-align:left; overflow-wrap:anywhere; }
+        .tabs { max-height:20vh; overflow:auto; }
+    `],
+})
+export class ProjectsComponent implements OnDestroy {
+    projects: Project[] = []
+    tabs: { tab: SSHTabComponent, selected: boolean, available: boolean }[] = []
+    name = ''
+    color = '#4f9bf7'
+    capturePane = false
+    restorePane = false
+    busy = false
+    error = ''
+    message = ''
+    invalid = false
+    editing?: Project
+    private dragged?: { project: Project, index: number }
+    private closed = false
+    private saved: unknown
+
+    constructor (public modal: NgbActiveModal, private app: AppService, private config: ConfigService, private keys: HotkeysService,
+        private profiles: ProfilesService, private platform: PlatformService) {}
+
+    ngOnInit (): void {
+        this.keys.disable()
+        this.saved = this.config.store.ssh.projects
+        try { this.projects = checkedProjects(this.saved) }
+        catch (e) { this.error = e.message; this.invalid = true }
+        this.refresh()
+    }
+
+    ngOnDestroy (): void { this.closed = true; this.keys.enable() }
+
+    private profile (id: string) {
+        return this.config.store.profiles.find(p => p.id === id && p.type === 'ssh' && !p.isTemplate)
+    }
+
+    refresh (): void {
+        this.tabs = sshTabs(this.app).map(tab => {
+            const available = !!tab.profile.id && !!this.profile(tab.profile.id)
+            return { tab, available, selected: available }
+        })
+    }
+
+    private async snapshot (t: SSHTabComponent): Promise<ProjectEntry> {
+        const top = t.parent ?? t, ssh = t.sshSession, shell = t.session
+        const panel = t.filePanel
+        const entry = projectEntry({
+            profile: t.profile.id, endpoint: endpoint(t.profile.options), title: top.customTitle || '',
+            highlight: top.tabHighlight, layout: t.layout, stacked: t.lastSplit === 'stacked', share: t.terminalShares[t.lastSplit],
+            folder: t.sftpPath, active: panel?.preview?.fullPath || '',
+            docs: (panel?.documents ?? []).map(d => ({ path: d.file!.fullPath, pinned: !!d.pinned })),
+            pane: '', fingerprint: ssh?.serverFingerprint || '', user: ssh?.authUsername || '',
+        })
+        if (this.capturePane && ssh?.open && shell?.shell && entry.fingerprint) {
+            const state = await ssh.workbench(shell.shell, t.tmuxSocketPath, t.tmuxExecutablePath, 'list')
+            entry.pane = state.panes.find(p => p.active)?.id ?? ''
+        }
+        if (t.session !== shell || t.sshSession !== ssh || !sshTabs(this.app).includes(t)) { throw new Error('连接已变化，请刷新后重试') }
+        return entry
+    }
+
+    private async commit (next: Project[]): Promise<void> {
+        const ssh = this.config.store.ssh
+        if (this.closed || this.invalid || JSON.stringify(ssh.projects) !== JSON.stringify(this.saved)) {
+            throw new Error('配置已变化，请重新打开项目面板')
+        }
+        const value = checkedProjects(next).sort((a, b) => Number(b.pinned) - Number(a.pinned))
+        ssh.projects = value
+        try { await this.config.save() }
+        catch (e) { if (ssh.projects === value) { ssh.projects = this.saved }; throw e }
+        this.saved = value
+        this.projects = checkedProjects(value)
+        this.editing = undefined
+        this.name = ''
+    }
+
+    async save (): Promise<void> {
+        if (this.busy || this.invalid) { return }
+        this.error = this.message = ''
+        this.busy = true
+        try {
+            const name = this.name.trim()
+            if (!name || this.projects.some(p => p !== this.editing && p.name === name)) { throw new Error('请输入不重复的项目名') }
+            const selected = this.tabs.filter(row => row.selected && row.available)
+            if (!selected.length || selected.length > 32) { throw new Error('请选择 1–32 个已保存配置的 SSH 标签') }
+            const entries: ProjectEntry[] = []
+            for (const { tab } of selected) {
+                if (this.closed) { return }
+                entries.push(await this.snapshot(tab))
+            }
+            const group = { name, color: this.color, entries, pinned: this.editing?.pinned ?? false, collapsed: false }
+            await this.commit(this.editing ? this.projects.map(p => p === this.editing ? group : p) : [...this.projects, group])
+            this.message = '已保存 ' + name
+        } catch (e) { this.error = e.message }
+        finally { this.busy = false }
+    }
+
+    edit (p?: Project): void {
+        this.editing = p
+        this.name = p?.name ?? ''
+        this.color = p?.color ?? '#4f9bf7'
+        this.refresh()
+        if (p) {
+            const matches = this.matches(p)
+            this.tabs.forEach(row => { row.selected = matches.includes(row.tab) })
+        }
+    }
+
+    async update (p: Project, change: Partial<Project>|null): Promise<void> {
+        if (this.busy || this.editing) { return }
+        this.busy = true
+        this.error = this.message = ''
+        try {
+            if (!change && (await this.platform.showMessageBox({ type: 'warning', message: '删除项目「' + p.name + '」？不会关闭标签或删除连接。',
+                buttons: ['取消', '删除'], defaultId: 0, cancelId: 0 })).response !== 1) { return }
+            await this.commit(change ? this.projects.map(g => g === p ? { ...g, ...change } : g) : this.projects.filter(g => g !== p))
+        } catch (e) { this.error = e.message }
+        finally { this.busy = false }
+    }
+
+    drag (p: Project, index: number): void { this.dragged = { project: p, index } }
+    drop (p: Project, to: number): void {
+        if (this.dragged?.project !== p) { return }
+        this.move(p, this.dragged.index, to)
+        this.dragged = undefined
+    }
+    move (p: Project, from: number, to: number): void {
+        if (to < 0 || to >= p.entries.length || from === to) { return }
+        const entries = [...p.entries]
+        entries.splice(to, 0, entries.splice(from, 1)[0])
+        void this.update(p, { entries })
+    }
+
+    private matches (p: Project) {
+        const tabs = sshTabs(this.app)
+        return p.entries.map(e => {
+            const match = (t: SSHTabComponent) => t.profile.id === e.profile && endpoint(t.profile.options) === e.endpoint
+            let i = tabs.findIndex(t => match(t) && ((t.parent ?? t).customTitle || '') === e.title)
+            if (i < 0) { i = tabs.findIndex(match) }
+            return i < 0 ? undefined : tabs.splice(i, 1)[0]
+        })
+    }
+
+    locate (p: Project, index: number): void {
+        const t = this.matches(p)[index]
+        if (!t) { this.error = '该标签未打开，请恢复项目'; return }
+        this.modal.close()
+        this.app.selectTab(t.parent ?? t)
+        t.focusPathTerminal()
+    }
+
+    label (e: ProjectEntry): string {
+        return (e.title || this.profile(e.profile)?.name || '配置已移除') + ' · ' + e.folder + (e.pane ? ' · ' + e.pane.split(':')[3] : '')
+    }
+
+    async restore (p: Project, reconnect = false): Promise<void> {
+        if (this.busy) { return }
+        this.busy = true
+        this.error = this.message = ''
+        const jump = this.restorePane && !reconnect
+        try {
+            const current = this.matches(p)
+            const plan = p.entries.map((entry, i) => {
+                const profile = this.profile(entry.profile)
+                const resolved = profile && this.profiles.getConfigProxyForProfile<SSHProfile>(profile)
+                if (!resolved || endpoint(resolved.options) !== entry.endpoint) { throw new Error('配置已移除或目标变化：' + this.label(entry)) }
+                return { entry, profile, tab: current[i], label: resolved.options.user + '@' + resolved.options.host + ':' + resolved.options.port }
+            }).filter(r => !reconnect || r.tab && !r.tab.session?.open)
+            if (!plan.length) { this.message = '没有已断开的项目标签'; return }
+            const result = await this.platform.showMessageBox({ type: 'warning', message: (reconnect ? '仅重连已断开的标签' : '恢复项目') + '：' + p.name,
+                detail: plan.map(r => r.label + ' · ' + (r.tab ? r.tab.session?.open ? '复用' : '重连' : '新建') +
+                    (reconnect ? '' : ' · ' + r.entry.folder + ' · ' + r.entry.docs.length + ' 份文档')).join('\n') +
+                    '\n新建和重连沿用已保存的登录设置（含登录脚本），不回放历史输入。' +
+                    (reconnect ? '' : '复用会替换文件面板并排列标签。') + (jump ? '切换 tmux 可能影响共享客户端。' : ''),
+                buttons: ['取消', '确认'], defaultId: 0, cancelId: 0 })
+            if (this.closed || result.response !== 1) { return }
+            let count = 0
+            const failures: string[] = []
+            const ordered = new Set<SSHTabComponent['parent']|SSHTabComponent>()
+            for (const row of plan) {
+                if (this.closed) { break }
+                try {
+                    const view = { ...row.entry, pane: jump ? row.entry.pane : '' }
+                    if (this.profile(view.profile) !== row.profile || endpoint(this.profiles.getConfigProxyForProfile<SSHProfile>(row.profile).options) !== view.endpoint) {
+                        throw new Error('配置已变化')
+                    }
+                    let t = row.tab
+                    if (!t) {
+                        const params = await this.profiles.newTabParametersForProfile(row.profile)
+                        if (this.closed) { break }
+                        if (!params || params.type !== SSHTabComponent) { throw new Error('无法创建 SSH 标签') }
+                        params.inputs = { ...params.inputs, pendingProject: view }
+                        t = this.app.openNewTab(params) as SSHTabComponent
+                    } else {
+                        if (!sshTabs(this.app).includes(t)) { throw new Error('标签已关闭') }
+                        if (!t.session?.open) { await t.reconnect() }
+                        if (!t.session?.open) { throw new Error('重连未完成') }
+                        if (!reconnect) { await t.restoreProject(view) }
+                    }
+                    if (!reconnect) {
+                        const top = t.parent ?? t
+                        top.customTitle = view.title
+                        this.app.setTabHighlight(top, view.highlight || p.color)
+                        if (!ordered.has(top)) {
+                            this.app.moveTabToIndex(top, this.app.tabs.length - 1)
+                            ordered.add(top)
+                        }
+                    }
+                    count++
+                } catch (e) { failures.push(row.label + '：' + e.message) }
+            }
+            this.message = '已处理 ' + count + ' 个标签；新连接可能仍在登录。'
+            this.error = failures.join('；')
+            this.refresh()
+        } catch (e) { this.error = e.message }
+        finally { this.busy = false }
+    }
+}

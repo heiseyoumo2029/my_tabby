@@ -8,22 +8,38 @@ const PreviewParser: typeof Marked = MarkedESM
 
 // Do not construct an optional preview parser while registering the SSH plugin.
 let markdown: Marked|undefined
-function getMarkdown (): Marked {
-    return markdown ??= new PreviewParser({
+function getMarkdown (links?: string[]): Marked {
+    if (!links && markdown) { return markdown }
+    const parser = new PreviewParser({
         renderer: {
             html: () => '',
-            link ({ tokens }) { return this.parser.parseInline(tokens) },
+            link ({ tokens, href }) {
+                const label = this.parser.parseInline(tokens)
+                const path = relativeDocument(href)
+                if (!links || !path || links.length >= 512) { return label }
+                // Never place a supplied URI or filename in HTML.
+                return '<span class="doc-ref-' + (links.push(path) - 1) + '">' + label + '</span>'
+            },
             image: () => '',
         },
     })
+    if (!links) { markdown = parser }
+    return parser
 }
 
-export function renderMarkdown (source: string): string {
-    // Read-only formatting: no navigable URLs, attributes, forms or embedded resources.
-    return DOMPurify.sanitize(getMarkdown().parse(source, { async: false }), {
+export function relativeDocument (href: string): string|null {
+    let name: string
+    try { name = decodeURIComponent(href.split('#')[0]) } catch { return null }
+    if (!name || name.length > 1024 || /^[\s/~]/.test(name) || /[\x00-\x1f\x7f\\:?]/.test(name)) { return null }
+    return previewType(name) ? name : null
+}
+
+export function renderMarkdown (source: string, links?: string[]): string {
+    // Only the reader accepts generated, inert link indices. No href, src or HTML input.
+    return DOMPurify.sanitize(getMarkdown(links).parse(source, { async: false }), {
         ALLOWED_TAGS: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr', 'em', 'strong', 'del',
             'blockquote', 'pre', 'code', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
-        ALLOWED_ATTR: [], ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false,
+        ADD_TAGS: links ? ['span'] : [], ALLOWED_ATTR: links ? ['class'] : [], ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false,
     })
 }
 

@@ -1,3 +1,6 @@
+import { MarkdownReaderComponent } from './components/markdownReader.component'
+import { ProjectsComponent } from './components/projects.component'
+import { DualFilesComponent } from './components/dualFiles.component'
 import { NgModule } from '@angular/core'
 import { WorkbenchComponent, WorkbenchToolbar } from './components/workbench.component'
 import { ThemePickerComponent, ThemeShortcuts } from './components/themePicker.component'
@@ -61,6 +64,8 @@ import { SFTPTransferDestinationModalComponent } from './components/sftpTransfer
     declarations: [
         ThemePickerComponent,
         WorkbenchComponent,
+        ProjectsComponent,
+        DualFilesComponent,
         DocumentPickerComponent,
         SSHComposerComponent,
         SSHProfileSettingsComponent,
@@ -73,6 +78,7 @@ import { SFTPTransferDestinationModalComponent } from './components/sftpTransfer
         SSHTabComponent,
         SFTPPanelComponent,
         SFTPPreviewComponent,
+        MarkdownReaderComponent,
         WorkspaceDividerComponent,
         KeyboardInteractiveAuthComponent,
         HostKeyPromptModalComponent,

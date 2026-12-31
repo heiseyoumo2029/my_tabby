@@ -24,13 +24,14 @@ module.exports = async function checkSftpNavigation () {
     const sftp = {
         readdir: async () => [file],
         open: async () => {
-            const markdown = '# Read\n\n> Note\n\n```text\n' + 'W'.repeat(500) + '\n```\n\n' +
+            const markdown = '# Read\n\n> Note\n\n[guide](guide.md)\n\n```text\n' + 'W'.repeat(500) + '\n```\n\n' +
                 '| A | B |\n|---|---|\n| 1 | 2 |\n\n' + 'paragraph\n\n'.repeat(200)
             const chunks = [new TextEncoder().encode(markdown), new Uint8Array()]
             return { read: async () => chunks.shift(), close: async () => {} }
         },
     }
     panel.session = {
+        profile: { id: 'test', options: { host: 'example.invalid', user: 'test' } },
         openSFTP: async () => sftp,
         queryTmux: async id => id ? '/chosen' : Array.from({ length: 120 }, (_, i) => '%' + i + ' pane-' + i).join('\n'),
     }
@@ -43,6 +44,15 @@ module.exports = async function checkSftpNavigation () {
         await flush()
         const body = host.querySelector('.preview-body')
         const doc = body.querySelector('.markdown-document'), pre = doc.querySelector('pre')
+        await flush()
+        check(body.querySelector('.copy-code') && body.querySelector('.doc-link')?.title === 'guide.md' &&
+            body.querySelector('select').options.length === 2, 'Missing Markdown reader controls')
+        const search = body.querySelector('input[type=search]')
+        search.value = 'Note'
+        search.dispatchEvent(new Event('input', { bubbles: true }))
+        await flush()
+        check(doc.querySelector('mark.current')?.textContent === 'Note', 'Markdown text search failed')
+        check(panel.recent.includes('/docs'), 'Missing SFTP recent directory')
         check(getComputedStyle(pre).overflowX === 'auto' && pre.scrollWidth > pre.clientWidth, 'Long code lines should scroll inside the code block')
         check(doc.scrollWidth <= doc.clientWidth + 1 && getComputedStyle(doc.querySelector('td')).borderTopStyle === 'solid', 'Markdown layout should contain tables and code')
         body.scrollTop = body.scrollHeight

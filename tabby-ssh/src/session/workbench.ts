@@ -19,6 +19,7 @@ export interface WorkSnapshot {
     focus: string
     guard?: string
     waiting?: boolean
+    finished?: boolean
     path: string
 }
 

@@ -40,8 +40,18 @@ module.exports = async function checkWorkbench () {
         await flush()
         check(ui.selection !== selected && root.querySelector('.sample').textContent.includes(ui.selection.name), 'Color preview navigation failed')
         check(ui.colors.current === initial && root.querySelector('details').textContent.includes('Ctrl-Alt-R'), 'Preview changed local settings or lost shortcut hints')
+        ui.previewKeys('tmux 优先')
+        check(ui.changes.some(s => s.includes('Ctrl-Alt-Q')), 'No tmux shortcut plan preview')
     } finally { colors.close() }
     await flush()
+    for (const [selector, child] of [['ssh-projects', '.tabs'], ['ssh-dual-files', '.panels']]) {
+        const dialog = open(selector, {})
+        try {
+            await flush()
+            check(document.querySelector(selector + ' ' + child), 'Cannot mount ' + selector)
+        } finally { dialog.close() }
+        await flush()
+    }
     const ref = open('ssh-workbench', { queryRemote: false })
     try {
         await flush()

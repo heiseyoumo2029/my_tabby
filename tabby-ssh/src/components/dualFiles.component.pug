@@ -1,0 +1,24 @@
+.modal-header
+    h4.modal-title 双栏 SFTP
+    button.btn.btn-link(type='button', (click)='modal.close()', aria-label='关闭') ×
+.modal-body
+    p(*ngIf='!sources.length') 请先打开 SSH 连接
+    p(*ngIf='sources.length') 选择两侧已连接的标签，点击文件夹进入，拖到另一栏或点击箭头复制。以确认框中的目录为准，不移动源文件。
+    .panels
+        .panel(*ngFor='let side of sides; index as i', (dragover)='$event.preventDefault()', (drop)='drop($event,side)', [class.drop]='dragging && dragging.from !== side')
+            select.form-select.form-select-sm(aria-label='选择连接', [ngModel]='side.src', (ngModelChange)='change(side,$event)', [disabled]='busy')
+                option([ngValue]='undefined', disabled) 选择 SSH 标签
+                option(*ngFor='let src of sources', [ngValue]='src') {{src.label}}
+            .input-group.my-2
+                button.btn.btn-secondary(type='button', (click)='load(side, side.path + "/..")', [disabled]='busy || !side.src') ↑
+                input.form-control(aria-label='目标绝对路径', [(ngModel)]='side.input', (keydown.enter)='load(side,side.input)', [disabled]='busy || !side.src')
+                button.btn.btn-secondary(type='button', (click)='load(side,side.input)', [disabled]='busy || !side.src') 进入
+            .text-break {{side.path}}
+            small.text-warning.text-break {{side.error}}
+            .entries
+                p(*ngIf='side.loading') 加载中…
+                .entry(*ngFor='let f of side.files', [attr.draggable]='!f.isSymlink && !busy', (dragstart)='drag($event,side,f)', (dragend)='dragging = undefined')
+                    button.btn.btn-sm.btn-link(type='button', *ngIf='f.isDirectory', (click)='load(side,f.fullPath)', [disabled]='busy || f.isSymlink') 📁 {{f.name}}
+                    span(*ngIf='!f.isDirectory') {{f.name}}
+                    button.btn.btn-sm.btn-secondary(type='button', title='复制到另一栏', [disabled]='busy || f.isSymlink || side.loading || sides[1-i].loading || !sides[1-i].sftp', (click)='copy(side,f)') {{i ? "←" : "→"}}
+    .mt-2.text-break(role='status') {{busy ? "处理中，可在文件传输面板查看进度" : message}}

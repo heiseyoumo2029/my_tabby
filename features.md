@@ -10,6 +10,12 @@
 
 ## Current Capabilities
 
+### 项目、阅读和文件工作流（in progress：远端验证）
+
+- `tabby-ssh/src/components/projects.component` 与 `session/projects.ts` 管理可折叠、置顶和拖动排序的项目分组。记录已保存 SSH 配置的引用及文档布局，复用标签或确认补开，另行授权并核对 tmux 窗格身份。新开连接不重建原外层终端分屏。
+- `dualFiles.component` 使用现有 TabFileTransfer，双栏只绑定当前已登录的会话；SFTP 面板增加目录收藏、最近记录和 Markdown 章节、查找、代码复制、相对文档链接及可选刷新。继续验证慢链路、滚动位置和窄屏操作。
+- 工作台补充任务备注、计时、置顶和可选完成提示。新增快捷键预设及冲突检测、临时放大、连接配色。详见[使用说明](docs/ssh-workbench.zh-CN.md)，仍需检查实际键盘布局、连接专属主题及共享客户端。
+
 ### PDF 阅读和终端配色快捷位（in progress：预览分支验收）
 
 - `tabby-ssh` 在 SFTP 文档面板复用 Electron 内置 PDF 阅读器，支持文件列表、路径链接与 Ctrl+Alt+R；限制 50 MiB，校验文件头尾，切换时释放本地 Blob。Windows 成品测试检查实际渲染和资源回收；跨平台阅读器、中文字体和超大页仍需桌面验收。
@@ -144,6 +150,8 @@
 3. 后续考虑自动识别 tmux pane、目录传输和断点续传。
 
 ## Change Log
+
+- 2027-01-01：接入项目与标签分组、双栏传输、阅读工具、目录收藏、任务提醒、快捷键方案和连接外观，扩充 Linux 与 Windows 成品检查。
 
 - 2026-12-31：新增内置 PDF 预览和本机终端配色快捷位，补充文档识别、配色回滚及 Windows 成品检查。
 

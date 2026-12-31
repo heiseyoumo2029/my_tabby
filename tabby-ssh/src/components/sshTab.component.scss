@@ -59,3 +59,8 @@ sftp-panel {
 :host.workspace-files > sftp-panel { position: absolute; inset: 0; z-index: 3; }
 :host.workspace-files.toolbar-revealed > sftp-panel,
 :host.workspace-files.toolbar-pinned > sftp-panel { top: 40px; }
+
+:host.workspace-split.terminal-zoom {
+    > .content { grid-area: 2 / 1 / -1 / -1; }
+    > sftp-panel, > ssh-workspace-divider { display: none; }
+}

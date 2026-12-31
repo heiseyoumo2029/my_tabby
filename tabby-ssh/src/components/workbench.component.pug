@@ -6,9 +6,11 @@
         button.btn.btn-sm(type='button', [class.btn-primary]='view === "jump"', (click)='mode("jump")', [disabled]='busy') 快速跳转
         button.btn.btn-sm(type='button', [class.btn-primary]='view === "tree"', (click)='mode("tree")', [disabled]='busy') tmux 管理
         button.btn.btn-sm(type='button', [class.btn-primary]='view === "tasks"', (click)='mode("tasks")', [disabled]='busy') AI 任务
+        button.btn.btn-sm.btn-secondary(type='button', (click)='modal.close("ssh-projects")', [disabled]='busy') 项目分组
+        button.btn.btn-sm.btn-secondary(type='button', (click)='modal.close("ssh-dual")', [disabled]='busy') 双栏文件
         button.btn.btn-sm.btn-secondary.ms-auto(type='button', (click)='queryRemote = true; refresh()', [disabled]='loading || busy || !!pending') {{loading ? "读取中…" : queryRemote ? "刷新" : "本次加载 tmux"}}
     input.form-control.mb-2(ngbAutofocus, aria-label='搜索 SSH 和 tmux', placeholder='服务器、会话、窗口编号、进程或目录 · ↑ ↓ 选择，Enter 跳转', [(ngModel)]='query', (ngModelChange)='rebuild(true)', (keydown)='navigate($event)', [disabled]='busy || !!pending')
-    small.d-block.mb-2(*ngIf='view === "tasks"') 每 10 秒刷新。默认仅元数据，静默不代表完成。可为单个关注项勾选提示识别：在远端检查当前屏幕末 8 行，仅读回是否疑似等待确认。
+    small.d-block.mb-2(*ngIf='view === "tasks"') 每 10 秒刷新。静默不代表完成。勾选提示识别后在远端检查屏幕末 8 行，仅返回确认和完成提示的匹配结果，可能误判。备注仅本次连接有效。
     .alert.alert-warning.text-break(*ngIf='error', role='alert') {{error}}
     .decision(*ngIf='pending as op')
         strong {{op.label}}？
@@ -50,8 +52,12 @@
                             button.danger(type='button', (click)='ask(row,"kill-pane","关闭该窗格")') 关闭
                         button(type='button', (click)='follow(s,p)') {{s.tab.watches.has(p.id) ? "取消关注" : "关注"}}
                         ng-container(*ngIf='s.tab.watches.get(p.id) as watch')
+                            ng-container(*ngIf='view === "tasks"')
+                                small 关注 {{elapsed(watch.started)}}
+                                button(type='button', (click)='watch.pinned = !watch.pinned; rebuild()') {{watch.pinned ? "取消置顶" : "置顶"}}
+                                input.form-control.form-control-sm.w-auto(placeholder='任务备注', maxlength='60', [(ngModel)]='watch.remark')
                             button(type='button', (click)='watch.muted = !watch.muted') {{watch.muted ? "取消静音" : "静音"}}
                             label(*ngIf='view === "tasks"')
-                                input.me-1(type='checkbox', [(ngModel)]='watch.inspectPrompt', (ngModelChange)='watch.waiting = false; watch.note = ""')
-                                | 识别确认提示
-                            small {{watch.waiting ? "疑似等待确认" : watch.note}}
+                                input.me-1(type='checkbox', [(ngModel)]='watch.inspectPrompt', (ngModelChange)='watch.waiting = false; watch.finished = undefined; watch.note = ""')
+                                | 识别确认 / 完成提示
+                            small([class.text-warning]='watch.waiting', [class.text-info]='watch.finished && !watch.waiting') {{watch.waiting ? "疑似等待确认" : watch.finished ? "检测到完成提示，待核对" : watch.note}}

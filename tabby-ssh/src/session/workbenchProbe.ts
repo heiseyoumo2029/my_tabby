@@ -69,7 +69,9 @@ try:
         # Explicitly opted-in watch only. Never transmit the sampled text.
         tail = run('capture-pane', '-p', '-t', selector).rstrip().splitlines()[-8:]
         prompt = re.compile(r'(?:\[y/n\]|\(y/n\)|would you like to (?:proceed|run)|do you want to (?:proceed|allow)|enter to confirm|是否(?:继续|允许|执行)|按回车确认)', re.I)
-        result(focus=focus, path='', panes=[], waiting=any(prompt.search(line[:512]) for line in tail))
+        done = re.compile(r'^\s*(?:[✓✔✅]\s*)?(?:task completed(?: successfully)?|all tasks completed|任务已完成|全部任务已完成|所有任务已完成)[.!。！]?\s*$', re.I)
+        result(focus=focus, path='', panes=[], waiting=any(prompt.search(line[:512]) for line in tail),
+               finished=any(done.fullmatch(line[:512]) for line in tail))
     if action.startswith('rename-') or action == 'new-session':
         if not re.fullmatch(r'[\w][\w -]{0,47}', name): result(error='名称只允许字母、数字、中文、下划线、空格和短横线')
     if action == 'jump':

@@ -1,3 +1,4 @@
+import { Bindings, captureKeys, keyConflicts, keyPlans } from '../session/shortcutPlans'
 import { Component, ElementRef, Injectable, OnDestroy } from '@angular/core'
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { ConfigService, HotkeysService, NotificationsService, PlatformService, TerminalColorScheme, ToolbarButton, ToolbarButtonProvider } from 'tabby-core'
@@ -96,17 +97,66 @@ export class ThemePickerComponent implements OnDestroy {
     query = ''
     results = tmuxThemes
     selection: TmuxTheme|undefined
-    readonly shortcuts = ['ssh-colors', 'ssh-read-pdf', 'ssh-read-markdown', 'ssh-jump', 'ssh-tmux-tree', 'ssh-tasks', 'ssh-compose', 'ssh-upload-clipboard-image']
+    plans = Object.keys(keyPlans)
+    plan = ''
+    changes: string[] = []
+    conflicts: string[] = []
+    busy = false
+    message = ''
+    readonly shortcuts = ['ssh-colors', 'ssh-projects', 'ssh-dual', 'ssh-zoom', 'ssh-read-pdf', 'ssh-read-markdown', 'ssh-jump', 'ssh-tmux-tree', 'ssh-tasks', 'ssh-compose', 'ssh-upload-clipboard-image']
 
     constructor (public modal: NgbActiveModal, public colors: ThemeShortcuts, private keys: HotkeysService,
         private config: ConfigService, private host: ElementRef<HTMLElement>) {
         this.selection = tmuxThemes.find(t => 'tmux · ' + t.name === colors.current.name) ?? colors.presets[0]
     }
 
-    ngOnInit (): void { this.keys.disable() }
+    ngOnInit (): void { this.keys.disable(); this.previewKeys('') }
     ngOnDestroy (): void { this.keys.enable() }
 
     label (id: string): string { return this.keys.getHotkeyDescription(id)?.name ?? id }
+    get hasBackup (): boolean { return !!this.config.store.ssh.shortcutBackup }
+
+    private candidate (plan: string): Bindings {
+        if (!plan) { return captureKeys(this.config.store.hotkeys) }
+        return plan === '上次自定义' ? captureKeys(this.config.store.ssh.shortcutBackup) : keyPlans[plan]
+    }
+
+    previewKeys (plan: string): void {
+        this.plan = plan
+        this.message = ''
+        this.changes = []
+        try {
+            const next = this.candidate(plan)
+            const { hotkeys, terminal } = this.config.store
+            this.conflicts = keyConflicts(hotkeys, terminal.commandMemo, next)
+            if (plan) {
+                this.changes = Object.keys(next).filter(id => JSON.stringify(hotkeys[id]) !== JSON.stringify(next[id]))
+                    .map(id => this.label(id) + '：' + this.binding(id) + ' → ' + (next[id].map(k => Array.isArray(k) ? k.join(' → ') : k).join(' / ') || '未绑定'))
+            }
+        } catch { this.message = '无效的自定义键位，未修改配置' }
+    }
+
+    async applyKeys (): Promise<void> {
+        if (this.busy || !this.plan) { return }
+        this.previewKeys(this.plan)
+        if (!this.changes.length || this.conflicts.length) { return }
+        const { hotkeys, ssh } = this.config.store
+        const saved = ssh.shortcutBackup
+        const before = captureKeys(hotkeys)
+        const next = this.candidate(this.plan)
+        this.busy = true
+        try {
+            if (!saved || this.plan === '上次自定义') { ssh.shortcutBackup = this.plan === '上次自定义' ? null : before }
+            Object.assign(hotkeys, next)
+            await this.config.save()
+            this.previewKeys('')
+            this.message = '快捷键已保存'
+        } catch {
+            Object.assign(hotkeys, before)
+            ssh.shortcutBackup = saved
+            this.message = '保存失败，已恢复原键位'
+        } finally { this.busy = false }
+    }
     binding (id: string): string {
         const value = this.config.store.hotkeys[id]
         const keys = Array.isArray(value) ? value : [value]

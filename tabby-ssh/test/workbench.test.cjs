@@ -21,7 +21,7 @@ const { SSHComposerComponent } = load('components/sshComposer.component', {
 })
 const { WorkbenchComponent } = load('components/workbench.component', {
     '@angular/core': angular, 'tabby-core': { ToolbarButtonProvider: class {}, SplitTabComponent: class {} },
-    './sshTab.component': {}, '../session/workbench': ops,
+    './sshTab.component': {}, '../session/workbench': ops, './projects.component': {}, './dualFiles.component': {},
 })
 
 test('color shortcuts switch only the active local slot, validate imported presets and roll back failed writes', async () => {
@@ -30,6 +30,7 @@ test('color shortcuts switch only the active local slot, validate imported prese
     })
     const { ThemeShortcuts } = load('components/themePicker.component', {
         '@angular/core': angular, 'tabby-core': { ToolbarButtonProvider: class {} }, 'tabby-terminal': themes,
+        '../session/shortcutPlans': load('session/shortcutPlans'),
     })
     const dark = { name: 'night' }, light = { name: 'day' }
     const terminal = { colorScheme: dark, lightColorScheme: light }
@@ -130,4 +131,66 @@ test('search combines host, pane and path, tasks show quiet not success and stal
     await assert.rejects(ui.request(s, 'kill-pane', p.id), /只读/)
     tab.readOnly = false; tab.session = { open: true, shell: {} }
     await assert.rejects(ui.request(s, 'jump', p.id), /连接/)
+})
+
+test('only whitelisted, bounded workspace data is portable; invalid targets are rejected', () => {
+    const { projectEntry, checkedProjects } = load('session/projects')
+    const entry = { profile: 'a', endpoint: '["host",22,"name"]', layout: 'split', share: 999, folder: '/docs',
+        docs: [{ path: '/docs/a.md', pinned: true, password: 'omit' }], active: '/docs/a.md',
+        password: 'omit', executable: '/tmp/no', pane: 'invalid', highlight: 'url(unsafe)' }
+    const clean = projectEntry(entry)
+    assert.equal(clean.share, 80)
+    assert.equal(clean.pane, '')
+    assert.equal(clean.highlight, null)
+    assert.equal(clean.active, '/docs/a.md')
+    assert.doesNotMatch(JSON.stringify(clean), /omit|executable|password/)
+    assert.throws(() => projectEntry({ ...entry, folder: 'relative' }))
+    assert.throws(() => projectEntry({ ...entry, docs: [{ path: 'https://example.org' }] }))
+    assert.throws(() => checkedProjects([{ name: 'a', color: '#222222', entries: Array(33).fill(entry) }]))
+})
+
+test('shortcut plans protect tmux, memo and multistroke bindings', () => {
+    const { keyConflicts, captureKeys, keyPlans, baseKeys } = load('session/shortcutPlans')
+    const config = { ...baseKeys, custom: ['Ctrl-K'], profile: { a: ['Ctrl-B'] } }
+    assert.equal(captureKeys(config).custom, undefined)
+    assert.deepEqual(keyConflicts(baseKeys, [], baseKeys), [])
+    const issues = keyConflicts(config, [{ shortcut: 'Ctrl-Alt-R' }], keyPlans['VS Code 风格']).join(' ')
+    assert.match(issues, /tmux/)
+    assert.match(issues, /备忘录/)
+    assert.match(issues, /ctrl-k/)
+    assert.throws(() => captureKeys({ ...config, 'ssh-jump': [null] }))
+})
+
+test('two-pane copy binds both live sessions and never writes after cancellation or target replacement', async () => {
+    class SSH {}
+    const app = { tabs: [] }
+    let writes = 0, confirms = 0, response = 0, replace = false
+    const file = { fullPath: '/docs/a.md', name: 'a.md', isRegular: true, isDirectory: false, modified: new Date(), size: 4 }
+    const { DualFilesComponent } = load('components/dualFiles.component', {
+        '@angular/core': angular, path, './sshTab.component': { SSHTabComponent: SSH },
+        'tabby-core': { SplitTabComponent: class {}, FileTransfer: { during: async (task, name, fn) => fn() } },
+        '../session/tabTransfer': { TabFileTransfer: class { async run (a,b,path) { assert.equal(path, '/out/a.md'); writes++ } } },
+    })
+    for (const [host, folder] of [['one', '/docs'], ['two', '/out']]) {
+        const sftp = { readdir: async () => host === 'one' ? [file] : [], stat: async () => file }
+        app.tabs.push(Object.assign(new SSH(), { profile: { options: { host } }, session: { open: true }, sftpPath: folder,
+            sshSession: { open: true, openSFTP: async () => sftp } }))
+    }
+    const ui = new DualFilesComponent({}, app, { registerFileTransfer () {}, showMessageBox: async () => {
+        confirms++
+        if (replace) { app.tabs[1].session = { open: true } }
+        return { response }
+    } }, { disable () {}, enable () {} })
+    ui.ngOnInit()
+    await new Promise(resolve => setImmediate(resolve))
+    await ui.copy(ui.sides[0], file)
+    assert.equal(writes, 0)
+    response = 1
+    await ui.copy(ui.sides[0], file)
+    assert.equal(writes, 1)
+    replace = true
+    await ui.copy(ui.sides[0], file)
+    assert.equal(confirms, 3)
+    assert.equal(writes, 1)
+    ui.ngOnDestroy()
 })

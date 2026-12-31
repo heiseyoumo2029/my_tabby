@@ -2,6 +2,8 @@ import { Component, ElementRef, Injectable, OnDestroy } from '@angular/core'
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { AppService, ConfigService, HotkeysService, ProfilesService, SplitTabComponent, ToolbarButton, ToolbarButtonProvider } from 'tabby-core'
 import { SSHTabComponent } from './sshTab.component'
+import { ProjectsComponent } from './projects.component'
+import { DualFilesComponent } from './dualFiles.component'
 import { taskLabel, workMatches, WorkAction, WorkPane } from '../session/workbench'
 
 type View = 'jump'|'tree'|'tasks'
@@ -31,6 +33,10 @@ export class WorkbenchToolbar extends ToolbarButtonProvider {
     constructor (private dialogs: NgbModal, hotkeys: HotkeysService, private config: ConfigService) {
         super()
         hotkeys.hotkey$.subscribe(id => {
+            if (id === 'ssh-projects' || id === 'ssh-dual') {
+                queueMicrotask(() => this.tool(id))
+                return
+            }
             const view = id === 'ssh-jump' ? 'jump' : id === 'ssh-tmux-tree' ? 'tree' : id === 'ssh-tasks' ? 'tasks' : null
             // xterm must finish consuming the hotkey before the modal disables it.
             if (view) { queueMicrotask(() => this.open(view)) }
@@ -39,15 +45,23 @@ export class WorkbenchToolbar extends ToolbarButtonProvider {
 
     provide (): ToolbarButton[] {
         return [{
-            weight: 8, title: 'SSH 工作台 · 快速跳转 / tmux / AI 任务',
+            weight: 8, title: 'SSH 工作台 · 跳转 / 项目 / 双栏文件 / tmux / AI 任务',
             icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="16" rx="2"/><path d="M12 3v16M12 11h10M5 8l3 3-3 3M8 22h8"/></svg>',
             click: () => this.open('jump'),
         }]
     }
 
+    private tool (id: string): void {
+        if (this.dialogs.hasOpenModals()) { return }
+        this.dialogs.open(id === 'ssh-projects' ? ProjectsComponent : DualFilesComponent, { size: 'xl' })
+    }
+
     private open (view: View): void {
         if (this.dialogs.hasOpenModals()) { return }
         const ref = this.dialogs.open(WorkbenchComponent, { size: 'lg' })
+        ref.closed.subscribe(id => {
+            if (id === 'ssh-projects' || id === 'ssh-dual') { ref.hidden.subscribe(() => this.tool(id)) }
+        })
         ref.componentInstance.view = view
         ref.componentInstance.queryRemote = this.config.store.ssh.workbenchEnabled
     }
@@ -177,7 +191,7 @@ export class WorkbenchComponent implements OnDestroy {
                 const watch = s.tab.watches.get(p.id)
                 if (this.view === 'tasks' && !watch && !/codex|claude|mgraftcp|\bmg:cc\b/i.test(p.command + ' ' + p.window)) { continue }
                 const title = p.session + ':' + p.index + '  ' + p.window + ' · ' + p.command
-                if (!workMatches(this.query, s.title, title, p.path, p.title, p.id)) { continue }
+                if (!workMatches(this.query, s.title, title, p.path, p.title, p.id, watch?.remark || '')) { continue }
                 const [, session, windowID] = p.id.split(':')
                 const windowKey = session + ':' + windowID
                 const sessionHeader = session !== group
@@ -190,6 +204,13 @@ export class WorkbenchComponent implements OnDestroy {
             }
         }
         if (this.view === 'jump') { rows.push(...this.saved.filter(s => workMatches(this.query, s.title, s.detail))) }
+        if (this.view === 'tasks') {
+            const rank = (r: Row) => {
+                const w = r.source?.tab.watches.get(r.pane!.id)
+                return Number(!!w?.pinned) * 2 + Number(!!w?.waiting)
+            }
+            rows.sort((a, b) => rank(b) - rank(a))
+        }
         this.rows = rows
         this.cursor = Math.max(0, old ? rows.findIndex(r => r.source === old.source && r.profile === old.profile && r.pane?.id === old.pane?.id) : 0)
     }
@@ -199,6 +220,10 @@ export class WorkbenchComponent implements OnDestroy {
     }
     key (p: WorkPane, session: boolean): string { return p.id.split(':').slice(1, session ? 2 : 3).join(':') }
     status (p: WorkPane): string { return taskLabel(p, Date.now() / 1000) }
+    elapsed (start: number): string {
+        const seconds = Math.max(0, Math.floor((Date.now() - start) / 1000))
+        return seconds < 60 ? '< 1 分钟' : Math.floor(seconds / 60) + ' 分钟'
+    }
 
     navigate (event: KeyboardEvent): void {
         if (event.isComposing || event.keyCode === 229 || !this.rows.length || this.pending || this.busy) { return }

@@ -8,6 +8,9 @@ import { commandSlots, commandId } from './session/shellCommands'
 export class SSHHotkeyProvider extends HotkeyProvider {
     hotkeys: HotkeyDescription[] = [
         { id: 'ssh-jump', name: 'SSH：快速跳转' },
+        { id: 'ssh-projects', name: 'SSH：项目与标签分组' },
+        { id: 'ssh-dual', name: 'SSH：双栏文件传输' },
+        { id: 'ssh-zoom', name: 'SSH：临时放大 / 还原当前区域' },
         { id: 'ssh-tmux-tree', name: 'SSH：tmux 管理' },
         { id: 'ssh-tasks', name: 'SSH：AI 任务中心' },
         { id: 'ssh-compose', name: 'SSH：多行输入编辑器' },

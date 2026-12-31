@@ -1,3 +1,5 @@
+import type { ProjectEntry } from '../session/projects'
+import type { PanelLocation, SFTPPanelComponent } from './sftpPanel.component'
 import { FileRef, pathLinks, resolveFileRef } from '../session/pathLinks'
 import { previewType } from '../session/filePreview'
 import { documentCandidates, DocumentKind, remoteDocumentPath } from '../session/recentDocument'
@@ -11,7 +13,7 @@ import { marker as _ } from '@biesbjerg/ngx-translate-extract-marker'
 import colors from 'ansi-colors'
 import stripAnsi from 'strip-ansi'
 import { debounceTime, distinctUntilChanged, filter, interval, map, merge, tap } from 'rxjs'
-import { Component, Injector, HostBinding } from '@angular/core'
+import { Component, Injector, HostBinding, ViewChild } from '@angular/core'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { Platform, ProfilesService, SplitTabComponent } from 'tabby-core'
 import { BaseTerminalTabComponent, ConnectableTerminalTabComponent, XTermFrontend } from 'tabby-terminal'
@@ -42,6 +44,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     session: SSHShellSession|null = null
     layout: WorkspaceLayout = 'terminal'
     lastSplit: SplitLayout = 'split'
+    @HostBinding('class.terminal-zoom') terminalZoom = false
     readonly terminalShares: Record<SplitLayout, number> = { split: 50, stacked: 50 }
 
     @HostBinding('class.workspace-split') get splitLayout (): boolean { return this.layout === 'split' || this.layout === 'stacked' }
@@ -84,6 +87,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             this.stopWatching()
             this.activeKIPrompt = null
             this.layout = 'terminal'
+            this.terminalZoom = false
         })
     }
 
@@ -105,6 +109,12 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                 return
             }
             switch (hotkey) {
+                case 'ssh-zoom':
+                    if (this.heldCommand !== hotkey && !this.ngbModal.hasOpenModals()) {
+                        this.heldCommand = hotkey
+                        this.toggleZoom()
+                    }
+                    break
                 case 'ssh-compose':
                     queueMicrotask(() => { if (this.hasFocus) { this.openComposer() } })
                     break
@@ -349,7 +359,47 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         }
     }
 
-    quickDocument: { file: SFTPFile, sftp: SFTPSession, line?: number }|null = null
+    @ViewChild('files') filePanel?: SFTPPanelComponent
+    pendingProject?: ProjectEntry
+    quickDocument: { file: SFTPFile, sftp: SFTPSession, line?: number, documents?: PanelLocation[] }|null = null
+
+    async restoreProject (entry: ProjectEntry): Promise<void> {
+        const shell = this.session, ssh = this.sshSession, generation = this.layoutGeneration
+        const live = () => !this.disposed && shell === this.session && ssh === this.sshSession && shell?.open && ssh?.open && generation === this.layoutGeneration
+        if (!live() || !ssh || !shell || entry.user && entry.user !== ssh.authUsername ||
+            entry.fingerprint && entry.fingerprint !== ssh.serverFingerprint) {
+            throw new Error('连接、账号或主机指纹变化，未恢复文件和窗格')
+        }
+        if (entry.pane && entry.fingerprint && !this.readOnly && shell.shell) {
+            try {
+                const snapshot = await ssh.workbench(shell.shell, this.tmuxSocketPath, this.tmuxExecutablePath, 'list')
+                if (!snapshot.panes.some(p => p.id === entry.pane)) { throw new Error() }
+                if (snapshot.focus !== entry.pane && live() && !this.readOnly) {
+                    await ssh.workbench(shell.shell, this.tmuxSocketPath, this.tmuxExecutablePath, 'jump', entry.pane)
+                }
+            } catch { this.notifications.notice('已跳过无法确认的 tmux 窗格：' + this.profile.name) }
+        }
+        if (!live()) { return }
+        this.lastSplit = entry.stacked ? 'stacked' : 'split'
+        this.terminalShares[this.lastSplit] = entry.share
+        if (entry.layout === 'terminal') { this.setLayout('terminal'); return }
+        const sftp = await ssh.openSFTP()
+        const folder = await sftp.stat(entry.folder)
+        if (!folder.isDirectory) { throw new Error('项目目录已失效') }
+        const documents: PanelLocation[] = []
+        for (const doc of entry.docs) {
+            if (!live()) { return }
+            const file = await sftp.stat(doc.path).catch(() => null)
+            if (file?.isRegular && previewType(file.name)) {
+                documents.push({ file, pinned: doc.pinned, path: doc.path.slice(0, doc.path.lastIndexOf('/')) || '/' })
+            }
+        }
+        if (!live()) { return }
+        if (documents.length < entry.docs.length) { this.notifications.notice('部分文档已失效，已跳过') }
+        const file = documents.find(d => d.file?.fullPath === entry.active)?.file ?? folder
+        this.setLayout(entry.layout)
+        this.quickDocument = { file, sftp, documents }
+    }
     private documentGeneration = 0
     private readingDocument = false
 
@@ -427,6 +477,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     }
 
     readonly watches = new Map<string, {
+        started: number, pinned: boolean, remark: string, finished?: boolean
         muted: boolean, note: string, inspectPrompt: boolean, waiting: boolean, bell: () => void, stop: () => void
     }>()
     get watching (): boolean { return this.watches.size > 0 }
@@ -461,7 +512,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             if (this.watches.size >= 8) { throw new Error('一个标签最多同时关注 8 个窗格') }
             const tracker = new PaneAttention(id, Date.now())
             let timer: ReturnType<typeof setTimeout>|undefined
-            const watch = { muted: false, note: '', inspectPrompt: false, waiting: false,
+            const watch = { muted: false, note: '', inspectPrompt: false, waiting: false, started: Date.now(),
+                pinned: false, remark: '', finished: undefined as boolean|undefined,
                 bell: () => notify('当前 tmux 客户端响铃'), stop: () => clearTimeout(timer) }
             this.watches.set(id, watch)
             const valid = () => this.watches.get(id) === watch && attached()
@@ -483,7 +535,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                 watch.note = note
                 if (watch.muted || (this.attention && note.includes('安静'))) { return }
                 this.zone.run(() => {
-                    const label = this.profile.options.host + ' · ' + id.split(':')[3] + ' · ' + note
+                    const label = this.profile.options.host + ' · ' + (watch.remark || id.split(':')[3]) + ' · ' + note
                     this.attentionId = id
                     this.attention = { label, visit }
                     this.notifications.notice(label)
@@ -527,11 +579,14 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                             const state = await ssh.workbench(shell, socket, exe, 'prompt', id)
                             if (valid() && watch.inspectPrompt) {
                                 if (state.waiting && !watch.waiting) { notify('疑似等待确认，请查看窗格') }
+                                if (!state.waiting && state.finished && watch.finished === false) { notify('检测到完成提示，请核对结果') }
+                                watch.finished = !!state.finished
                                 watch.waiting = !!state.waiting
                                 if (!watch.waiting && watch.note.startsWith('疑似')) { watch.note = '' }
                             }
                         } catch {
                             watch.inspectPrompt = watch.waiting = false
+                            watch.finished = undefined
                             watch.note = '提示识别不可用，已恢复仅元数据'
                         }
                     }
@@ -662,6 +717,11 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             }
         } finally {
             this.connectingSSH = false
+            const entry = this.pendingProject
+            this.pendingProject = undefined
+            if (entry && this.session?.open && !this.disposed) {
+                void this.restoreProject(entry).catch(e => this.notifications.error('项目恢复失败：' + e.message))
+            }
         }
     }
 
@@ -831,7 +891,25 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
 
     openSFTP (): void { this.setLayout(this.lastSplit) }
 
+    toggleZoom (): void {
+        if (this.terminalZoom) { this.terminalZoom = false; this.focusPathTerminal(); return }
+        if (this.fileLayout) { this.setLayout(this.lastSplit); return }
+        if (this.splitLayout) {
+            if (this.element.nativeElement.querySelector('sftp-panel')?.contains(document.activeElement)) {
+                this.setLayout('files')
+            } else {
+                this.terminalZoom = true
+                this.focusPathTerminal()
+            }
+        } else if (this.parent instanceof SplitTabComponent && this.parent.getAllTabs().length > 1) {
+            this.parent.maximize(this.parent.getMaximizedTab() ? null : this)
+        }
+    }
+
+    private layoutGeneration = 0
     setLayout (layout: WorkspaceLayout): void {
+        this.layoutGeneration++
+        this.terminalZoom = false
         this.quickDocument = null
         this.documentGeneration++
         if (layout !== 'terminal' && !this.session?.open) { return }
