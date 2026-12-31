@@ -10,6 +10,11 @@
 
 ## Current Capabilities
 
+### PDF 阅读和终端配色快捷位（in progress：预览分支验收）
+
+- `tabby-ssh` 在 SFTP 文档面板复用 Electron 内置 PDF 阅读器，支持文件列表、路径链接与 Ctrl+Alt+R；限制 50 MiB，校验文件头尾，切换时释放本地 Blob。Windows 成品测试检查实际渲染和资源回收；跨平台阅读器、中文字体和超大页仍需桌面验收。
+- 顶栏调色板与 Ctrl+Alt+C 提供 20 套预览、快捷键速查、三个可保存的数字快捷位与单步撤销。仅写当前本机终端模式，复用 `tabby-terminal` 主题定义；待核对自定义键位和明暗模式切换。详见[使用说明](docs/ssh-workbench.zh-CN.md)。
+
 ### SSH 工作台第一批（in progress：独立分支，待远端 CI 和桌面验收）
 
 - 入口与快捷键位于 tabby-ssh；复用 SSH 登录终端绑定，按需读取 tmux 元数据，快速查找和树形管理会话、窗口、窗格。切换和写操作核对目标身份并明确确认。
@@ -139,6 +144,8 @@
 3. 后续考虑自动识别 tmux pane、目录传输和断点续传。
 
 ## Change Log
+
+- 2026-12-31：新增内置 PDF 预览和本机终端配色快捷位，补充文档识别、配色回滚及 Windows 成品检查。
 
 - 2026-12-31：从 .44 主线创建 preview/ssh-workbench，加入快速跳转、tmux 管理、AI 任务、多行草稿和路径阅读，扩展远端 CI。
 

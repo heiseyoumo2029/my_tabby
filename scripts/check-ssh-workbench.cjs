@@ -23,6 +23,25 @@ module.exports = async function checkWorkbench () {
         check(button && !button.disabled, 'Missing enabled button: ' + text)
         zone.run(() => button.click())
     }
+    const colors = open('ssh-theme-picker', {})
+    try {
+        await flush()
+        const root = document.querySelector('ssh-theme-picker')
+        const ui = colors.componentInstance
+        const initial = ui.colors.current
+        check(root.querySelectorAll('.themes button').length === 20 && root.querySelectorAll('.slots kbd').length === 3, 'Missing terminal presets')
+        const input = root.querySelector('input')
+        input.value = '浅色'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        await flush()
+        check(root.querySelectorAll('.themes button').length === 4, 'Light theme filter failed')
+        const selected = ui.selection
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+        await flush()
+        check(ui.selection !== selected && root.querySelector('.sample').textContent.includes(ui.selection.name), 'Color preview navigation failed')
+        check(ui.colors.current === initial && root.querySelector('details').textContent.includes('Ctrl-Alt-R'), 'Preview changed local settings or lost shortcut hints')
+    } finally { colors.close() }
+    await flush()
     const ref = open('ssh-workbench', { queryRemote: false })
     try {
         await flush()

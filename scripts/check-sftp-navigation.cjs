@@ -93,6 +93,48 @@ module.exports = async function checkSftpNavigation () {
         close.click()
         await flush()
         check(panel.documents.length === 1 && panel.preview?.name === file.name, 'Closing a document should select the remaining tab')
+
+        // Generate one valid, solid red page. Check actual pixels, not just iframe presence.
+        const stream = '1 0 0 rg 0 0 220 220 re f\n'
+        let pdf = '%PDF-1.4\n'
+        const offsets = []
+        for (const object of ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 220 220] /Resources << >> /Contents 4 0 R >>',
+            '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream']) {
+            offsets.push(pdf.length)
+            pdf += offsets.length + ' 0 obj\n' + object + '\nendobj\n'
+        }
+        const xref = pdf.length
+        pdf += 'xref\n0 5\n0000000000 65535 f \n' + offsets.map(n => String(n).padStart(10, '0') + ' 00000 n \n').join('') +
+            'trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n'
+        const pdfFile = { ...file, name: 'sample.PDF', fullPath: '/docs/sample.PDF', size: pdf.length }
+        const pdfChunks = [new TextEncoder().encode(pdf), new Uint8Array()]
+        panel.quickDocument = { file: pdfFile, sftp: { ...sftp, open: async p => p !== pdfFile.fullPath ? sftp.open() : ({
+            read: async () => pdfChunks.shift(), close: async () => {},
+        }) } }
+        await flush()
+        const frame = host.querySelector('.preview-body iframe')
+        check(frame?.src.startsWith('blob:'), 'No PDF viewer: ' + host.querySelector('.preview-body').innerText)
+        const url = frame.src
+        const rect = frame.getBoundingClientRect()
+        check(rect.height > 80 && rect.width > 100, 'Empty PDF layout')
+        const contents = window.nodeRequire('@electron/remote').getCurrentWebContents()
+        let rendered = false
+        for (let i = 0; i < 24 && !rendered; i++) {
+            await new Promise(resolve => setTimeout(resolve, 250))
+            const image = await contents.capturePage({ x: Math.floor(rect.x), y: Math.floor(rect.y),
+                width: Math.floor(rect.width), height: Math.floor(rect.height) })
+            const pixels = image.toBitmap()
+            let red = 0
+            for (let j = 0; j < pixels.length; j += 4) {
+                if (pixels[j] < 25 && pixels[j + 1] < 25 && pixels[j + 2] > 230) { red++ }
+            }
+            rendered = red > 1000
+        }
+        check(rendered, 'Chromium PDF page not rendered: ' + contents.mainFrame.framesInSubtree.map(f => f.url.split(':')[0]))
+        host.querySelector('.preview-back').click()
+        await flush()
+        check(!host.querySelector('iframe') && !await fetch(url).then(() => true, () => false), 'PDF URL not released')
         host.querySelector('.workspace-close').click()
         check(closes === 1, 'Only the explicit close action should exit file management')
     } finally {

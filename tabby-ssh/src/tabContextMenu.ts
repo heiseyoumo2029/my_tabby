@@ -22,7 +22,9 @@ export class SFTPContextMenu extends TabContextMenuItemProvider {
             return []
         }
         const items = [{
-            label: '阅读当前窗格最近的 Markdown…', click: () => { void tab.readRecentMarkdown() },
+            label: '阅读当前窗格最近的 Markdown…', click: () => { void tab.readRecentDocument('Markdown') },
+        }, {
+            label: '阅读当前窗格最近的 PDF…', click: () => { void tab.readRecentDocument('PDF') },
         }, {
             label: tab.watching ? '停止关注 tmux 窗格' : '关注当前 tmux 窗格', click: () => { if (tab.watching) { tab.stopWatching() } else { void tab.watchCurrentPane() } },
         }, {

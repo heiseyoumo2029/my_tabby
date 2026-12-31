@@ -446,6 +446,19 @@ export class Window {
             return { action: 'deny' }
         })
 
+        // A PDF hyperlink must not navigate the Node-enabled application or
+        // replace the inline document with a remote page.
+        this.window.webContents.on('will-navigate', event => event.preventDefault())
+        this.window.webContents.on('will-frame-navigate', event => {
+            if (event.isMainFrame || /^(?:blob:|chrome-extension:|about:blank$)/.test(event.url)) { return }
+            for (let frame = event.frame; frame; frame = frame.parent) {
+                if (frame.name === 'tabby-pdf-preview') {
+                    event.preventDefault()
+                    break
+                }
+            }
+        })
+
         ipcMain.on('window-set-disable-vibrancy-while-dragging', (_event, value) => {
             this.disableVibrancyWhileDragging = value && this.configStore.hacks?.disableVibrancyWhileDragging
         })

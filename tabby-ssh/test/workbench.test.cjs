@@ -24,7 +24,45 @@ const { WorkbenchComponent } = load('components/workbench.component', {
     './sshTab.component': {}, '../session/workbench': ops,
 })
 
+test('color shortcuts switch only the active local slot, validate imported presets and roll back failed writes', async () => {
+    const themes = load('../../tabby-terminal/src/tmuxThemes', {
+        '../../contrib/tmux-presets/themes.json': require('../../contrib/tmux-presets/themes.json'),
+    })
+    const { ThemeShortcuts } = load('components/themePicker.component', {
+        '@angular/core': angular, 'tabby-core': { ToolbarButtonProvider: class {} }, 'tabby-terminal': themes,
+    })
+    const dark = { name: 'night' }, light = { name: 'day' }
+    const terminal = { colorScheme: dark, lightColorScheme: light }
+    const ssh = { colorPresets: ['unknown', null, 'paper'], tmuxAppearance: { theme: 'original' } }
+    const config = { store: { terminal, ssh, appearance: { colorSchemeMode: 'auto' } }, save: async () => {} }
+    let key, blocked = true
+    const ui = new ThemeShortcuts(config, { getTheme: () => 'light' }, { hasOpenModals: () => blocked },
+        { notice () {}, error () {} }, { hotkey$: { subscribe: fn => { key = fn } } })
+    assert.deepEqual(ui.presets.map(t => t.id), ['clear', 'nord', 'paper'])
+    key('ssh-color-1')
+    assert.equal(terminal.lightColorScheme, light)
+    await ui.pin(0, themes.tmuxThemes[0])
+    assert.equal(terminal.lightColorScheme, light)
+    blocked = false
+    key('ssh-color-1')
+    await Promise.resolve()
+    assert.equal(terminal.lightColorScheme.name, 'tmux · DBDS Classic')
+    assert.equal(terminal.colorScheme, dark)
+    assert.equal(ssh.tmuxAppearance.theme, 'original')
+    assert.ok(ui.canUndo)
+    await ui.apply(null)
+    assert.equal(terminal.lightColorScheme, light)
+    config.save = async () => { throw Error('disk full') }
+    assert.equal(await ui.apply(ui.presets[1]), false)
+    assert.equal(terminal.lightColorScheme, light)
+    await ui.pin(0, ui.presets[2])
+    assert.equal(ui.presets[0].id, 'classic')
+    assert.equal(ui.canUndo, false)
+})
+
 test('source paths, line numbers and wide terminal cells do not capture URLs', () => {
+    assert.equal(fileRef('报告.PDF').path, '报告.PDF')
+    assert.equal(fileRef('https://example.net/report.pdf'), null)
     const cells = ['中', '', '文', '', ...' src/a.ts:128:3 https://example.net/test.md "/tmp/示例 1.md"']
     const links = pathLinks({ length: cells.length, getCell: x => ({ getChars: () => cells[x], getWidth: () => cells[x] ? 1 : 0 }) })
     assert.equal(links.length, 2)

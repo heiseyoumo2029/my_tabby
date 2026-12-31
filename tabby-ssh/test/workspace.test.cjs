@@ -77,15 +77,20 @@ async function main () {
     assert.equal(ssh.tmuxAppearance.theme, 'clear')
     assert.equal(terminal.lightColorScheme.name, 'day')
 
-    const md = load('tabby-ssh/src/session/recentMarkdown.ts', { path: require('node:path') })
-    const candidates = (text, selected) => Array.from(md.markdownCandidates(text, selected))
+    const md = load('tabby-ssh/src/session/recentDocument.ts', { path: require('node:path') })
+    const candidates = (text, selected) => Array.from(md.documentCandidates(text, selected))
     assert.deepEqual(candidates('点击阅读 BROWSER_ARCHITECTURE.md'), ['BROWSER_ARCHITECTURE.md'])
     assert.deepEqual(candidates('docs/old.md\n`项目 文档.md`\ndocs/new.md docs/new.md'), ['docs/new.md', '项目 文档.md', 'docs/old.md'])
     assert.deepEqual(candidates('https://example.org/README.md file:///tmp/other.md'), [])
     assert.deepEqual(candidates('/srv/a b.md', true), ['/srv/a b.md'])
-    assert.equal(md.remoteMarkdownPath('README.md', '/srv/project'), '/srv/project/README.md')
-    assert.equal(md.remoteMarkdownPath('README.md', null), null)
-    assert.equal(md.remoteMarkdownPath('/srv/p.md', null), '/srv/p.md')
+    assert.equal(md.remoteDocumentPath('README.md', '/srv/project'), '/srv/project/README.md')
+    assert.equal(md.remoteDocumentPath('README.md', null), null)
+    assert.equal(md.remoteDocumentPath('/srv/p.md', null), '/srv/p.md')
+    assert.deepEqual(Array.from(md.documentCandidates('a.md https://example.org/web.pdf\n"图 1.PDF" a.pdf', false, 'PDF')), ['a.pdf', '图 1.PDF'])
+    assert.deepEqual(candidates('a.pdf'), [])
+    assert.equal(md.remoteDocumentPath('a.pdf', '/docs', 'PDF'), '/docs/a.pdf')
+    assert.equal(md.remoteDocumentPath('a.md', '/docs', 'PDF'), null)
+    assert.equal(md.remoteDocumentPath('file:///a.pdf', null, 'PDF'), null)
     const window = new JSDOM('').window
     const preview = load('tabby-ssh/src/session/filePreview.ts', {
         '../../node_modules/marked/lib/marked.esm.js': await import(pathToFileURL(require.resolve('marked')).href),
@@ -104,6 +109,15 @@ async function main () {
     assert.equal(doc.querySelector('input, plain'), null)
     assert.ok([...doc.querySelectorAll('*')].every(el => el.attributes.length === 0))
     assert.equal(preview.previewType('x.MD'), 'markdown')
+    assert.equal(preview.previewType('x.PDF'), 'application/pdf')
+    assert.equal(preview.previewLimit('application/pdf'), 50 * 1024 * 1024)
+    assert.equal(preview.previewLimit('image/png'), 8 * 1024 * 1024)
+    assert.equal(preview.previewLimit('markdown'), 512 * 1024)
+    assert.ok(preview.looksLikePDF(Buffer.from('%PDF-1.7\r\n...\n%%EOF\n')))
+    assert.ok(preview.looksLikePDF(Buffer.from('%PDF-2.0\n...\n%%EOF')))
+    for (const bad of ['<html>%PDF-1.4\n%%EOF', '%PDF-1.7\ntruncated', '%PDF-9.9\n%%EOF']) {
+        assert.equal(preview.looksLikePDF(Buffer.from(bad)), false)
+    }
     assert.equal(preview.previewType('x.SVG'), null)
     assert.equal(preview.previewType('x.constructor'), null)
     assert.equal(preview.rasterMatches('image/png', Buffer.from('89504e470d0a1a0a', 'hex')), true)

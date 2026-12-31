@@ -13,6 +13,9 @@ export class SSHHotkeyProvider extends HotkeyProvider {
         { id: 'ssh-compose', name: 'SSH：多行输入编辑器' },
         ...commandSlots.map(slot => ({ id: commandId(slot), name: this.translate.instant('SSH command') + ' ' + slot })),
         { id: 'ssh-read-markdown', name: 'SSH：阅读当前窗格最近的 Markdown' },
+        { id: 'ssh-read-pdf', name: 'SSH：阅读当前窗格最近的 PDF' },
+        { id: 'ssh-colors', name: '终端：配色与快捷键' },
+        ...[1, 2, 3].map(n => ({ id: 'ssh-color-' + n, name: '终端：应用配色快捷位 ' + n })),
         { id: 'ssh-upload-clipboard-image', name: 'SSH：上传剪贴板图片（优先图片）' },
         { id: 'ssh-reset-input-modes', name: this.translate.instant('Reset SSH terminal input modes') },
         {

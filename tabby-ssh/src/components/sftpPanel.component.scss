@@ -91,6 +91,7 @@
 :host > .header { max-height: 35%; overflow: auto; }
 :host .breadcrumb { overflow-wrap: anywhere; }
 :host > .body { min-height: 0; }
+:host > .preview-body:has(iframe) { padding: 0; }
 
 .workspace-history { flex: none; }
 .document-tabs {

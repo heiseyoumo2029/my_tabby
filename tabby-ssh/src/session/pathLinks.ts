@@ -10,7 +10,7 @@ export function fileRef (raw: string): FileRef|null {
     if (!m || m[1].length > 1024 || m[1].startsWith('//') || m[1].startsWith('~') || m[1].includes('://')) { return null }
     const path = m[1]
     if (/^(?:www\.|\d+\.\d+\.\d+\.\d+\/)/i.test(path) || path.includes('@')) { return null }
-    const file = /\.(?:md|markdown|png|jpe?g|gif|webp|tsx?|jsx?|mjs|cjs|py|go|rs|java|kt|sh|bash|c|h|cpp|hpp|cs|rb|php|css|scss|html?|xml|vue|sql|ya?ml|toml|json|ini|conf|log|txt|diff|patch)$/i
+    const file = /\.(?:md|markdown|pdf|png|jpe?g|gif|webp|tsx?|jsx?|mjs|cjs|py|go|rs|java|kt|sh|bash|c|h|cpp|hpp|cs|rb|php|css|scss|html?|xml|vue|sql|ya?ml|toml|json|ini|conf|log|txt|diff|patch)$/i
     if (!file.test(path) && !path.includes('/') && !/^(?:Dockerfile|Makefile)$/.test(path)) { return null }
     return { path, line: m[2] ? Number(m[2]) : undefined }
 }

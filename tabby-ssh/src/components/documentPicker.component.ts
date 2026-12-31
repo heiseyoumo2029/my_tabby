@@ -1,10 +1,10 @@
 import { Component } from '@angular/core'
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
-import { markdownName } from '../session/recentMarkdown'
+import { DocumentKind, documentName } from '../session/recentDocument'
 
 @Component({
     template: `
-        <div class="modal-header"><h4>阅读远端 Markdown</h4></div>
+        <div class="modal-header"><h4>阅读远端 {{kind}}</h4></div>
         <div class="modal-body">
             <p>{{context}}</p>
             <p *ngIf="hint" class="text-warning">{{hint}}</p>
@@ -18,13 +18,14 @@ import { markdownName } from '../session/recentMarkdown'
             <button class="btn btn-primary" [disabled]="!valid()" (click)="confirm()">阅读</button>
         </div>`,
 })
-export class MarkdownPickerComponent {
+export class DocumentPickerComponent {
+    kind: DocumentKind = 'Markdown'
     candidates: string[] = []
     context = ''
     value = ''
     hint = ''
     constructor (public modal: NgbActiveModal) {}
-    valid (): boolean { return markdownName(this.value.trim()) }
+    valid (): boolean { return documentName(this.value.trim(), this.kind) }
     confirm (event?: KeyboardEvent): void {
         if (!event?.isComposing && this.valid()) { this.modal.close(this.value.trim()) }
     }

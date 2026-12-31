@@ -1,7 +1,7 @@
 import { FileRef, pathLinks, resolveFileRef } from '../session/pathLinks'
 import { previewType } from '../session/filePreview'
-import { markdownCandidates, remoteMarkdownPath } from '../session/recentMarkdown'
-import { MarkdownPickerComponent } from './markdownPicker.component'
+import { documentCandidates, DocumentKind, remoteDocumentPath } from '../session/recentDocument'
+import { DocumentPickerComponent } from './documentPicker.component'
 import { SSHComposerComponent } from './sshComposer.component'
 import type { SFTPFile, SFTPSession } from '../session/sftp'
 import { PaneAttention } from '../session/paneAttention'
@@ -79,7 +79,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     ) {
         super(injector)
         this.sessionChanged$.subscribe(() => {
-            this.markdownGeneration++
+            this.documentGeneration++
             this.quickDocument = null
             this.stopWatching()
             this.activeKIPrompt = null
@@ -109,10 +109,11 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                     queueMicrotask(() => { if (this.hasFocus) { this.openComposer() } })
                     break
                 case 'ssh-read-markdown':
+                case 'ssh-read-pdf':
                     if (this.heldCommand !== hotkey && !this.activeKIPrompt && !this.ngbModal.hasOpenModals() &&
                         document.activeElement === this.element.nativeElement.querySelector('.content .xterm-helper-textarea')) {
                         this.heldCommand = hotkey
-                        void this.readRecentMarkdown()
+                        void this.readRecentDocument(hotkey === 'ssh-read-pdf' ? 'PDF' : 'Markdown')
                     }
                     break
                 case 'ssh-upload-clipboard-image':
@@ -159,7 +160,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         })
         super.ngOnInit()
         this.subscribeUntilDestroyed(this.blurred$, () => {
-            this.markdownGeneration++
+            this.documentGeneration++
             this.inputGeneration++
         })
         const returning = merge(this.focused$.pipe(map(() => true)), this.blurred$.pipe(map(() => false))).pipe(
@@ -308,8 +309,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     private async readFileLink (ref: FileRef): Promise<void> {
         const ssh = this.sshSession, session = this.session
         if (!ssh?.open || !session?.open || !this.hasFocus || this.activeKIPrompt) { return }
-        const gen = ++this.markdownGeneration
-        const live = () => gen === this.markdownGeneration && this.hasFocus && !this.disposed &&
+        const gen = ++this.documentGeneration
+        const live = () => gen === this.documentGeneration && this.hasFocus && !this.disposed &&
             session === this.session && session.open && ssh === this.sshSession && ssh.open
         try {
             let cwd: string|null = null
@@ -339,7 +340,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             const file = await sftp.stat(full)
             if (!live()) { return }
             if (!file.isDirectory && (!file.isRegular || !previewType(file.name))) {
-                throw new Error('仅支持目录、代码、Markdown 和常用图片')
+                throw new Error('仅支持目录、代码、Markdown、PDF 和常用图片')
             }
             if (this.layout === 'terminal') { this.setLayout(this.lastSplit) }
             this.quickDocument = { file, sftp, line: ref.line }
@@ -349,8 +350,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     }
 
     quickDocument: { file: SFTPFile, sftp: SFTPSession, line?: number }|null = null
-    private markdownGeneration = 0
-    private readingMarkdown = false
+    private documentGeneration = 0
+    private readingDocument = false
 
     private recentScreen (): string {
         if (!(this.frontend instanceof XTermFrontend)) { return '' }
@@ -364,38 +365,39 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         return lines.join('\n').slice(-16384)
     }
 
-    async readRecentMarkdown (): Promise<void> {
+    async readRecentDocument (kind: DocumentKind): Promise<void> {
         const ssh = this.sshSession, session = this.session, shell = session?.shell
-        if (this.readingMarkdown || !ssh?.open || !session?.open || !shell || !this.hasFocus || this.ngbModal.hasOpenModals()) { return }
-        const generation = ++this.markdownGeneration
-        const valid = () => generation === this.markdownGeneration && !this.disposed && this.hasFocus &&
+        if (this.readingDocument || !ssh?.open || !session?.open || !shell || !this.hasFocus || this.ngbModal.hasOpenModals()) { return }
+        const generation = ++this.documentGeneration
+        const valid = () => generation === this.documentGeneration && !this.disposed && this.hasFocus &&
             session === this.session && shell === session.shell && session.open && this.sshSession === ssh
-        this.readingMarkdown = true
+        this.readingDocument = true
         try {
             const selection = this.frontend?.getSelection().trim() ?? ''
             const screen = selection ? '' : this.recentScreen()
             const alternate = this.frontend?.isAlternateScreenActive()
-            let names = selection ? markdownCandidates(selection, true) : []
+            let names = selection ? documentCandidates(selection, true, kind) : []
             let cwd: string|null = null
             if (!selection || names.some(n => !n.startsWith('/'))) {
                 try {
                     const ctx = await ssh.markdownContext(shell, this.tmuxSocketPath, this.tmuxExecutablePath, !selection)
                     cwd = ctx.path ?? null
-                    if (!selection) { names = markdownCandidates(ctx.recent ?? screen) }
+                    if (!selection) { names = documentCandidates(ctx.recent ?? screen, false, kind) }
                 } catch {
                     // An unidentified alternate screen might contain several tmux
                     // panes: don't combine their output with another pane's cwd.
                     if (!alternate) {
                         cwd = await session.getWorkingDirectory().catch(() => null)
-                        if (!selection) { names = markdownCandidates(screen) }
+                        if (!selection) { names = documentCandidates(screen, false, kind) }
                     }
                 }
                 if (this.directoryMode === 'manual' && this.manualWorkingDirectory.startsWith('/')) { cwd = this.manualWorkingDirectory }
             }
             if (!valid()) { return }
             const pick = async (choices: string[], hint: string, initial: string) => {
-                const modal = this.ngbModal.open(MarkdownPickerComponent)
-                const view: MarkdownPickerComponent = modal.componentInstance
+                const modal = this.ngbModal.open(DocumentPickerComponent)
+                const view: DocumentPickerComponent = modal.componentInstance
+                view.kind = kind
                 view.context = (ssh.authUsername || this.profile.options.user || '') + '@' + this.profile.options.host + ' · ' + (cwd || '工作目录未知')
                 view.hint = hint
                 view.candidates = choices
@@ -403,16 +405,16 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                 return await modal.result.catch(() => null) as string|null
             }
             let name: string|null = names.length === 1 ? names[0] : await pick(names,
-                names.length ? '找到多个文档，最近的排在前面。' : '没有识别到文档。可输入远端 Markdown 文件的绝对路径。', names[0] || '')
+                names.length ? '找到多个文档，最近的排在前面。' : '没有识别到文档。可输入远端 ' + kind + ' 文件的绝对路径。', names[0] || '')
             if (!name || !valid()) { return }
             const sftp = await ssh.openSFTP()
             while (name && valid()) {
-                const full = remoteMarkdownPath(name, cwd)
+                const full = remoteDocumentPath(name, cwd, kind)
                 if (full) {
                     const file = await sftp.stat(full).catch(() => null)
                     if (!valid()) { return }
                     if (file?.isRegular) {
-                        this.setLayout(this.lastSplit)
+                        if (this.layout === 'terminal') { this.setLayout(this.lastSplit) }
                         this.quickDocument = { file, sftp }
                         return
                     }
@@ -420,8 +422,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                 name = await pick([], full ? '找不到或不能读取该普通文件；请核对路径。' : '无法确认相对路径，请输入绝对路径。', full || name)
             }
         } catch (error) {
-            if (valid()) { this.notifications.error('不能打开 Markdown：' + error.message) }
-        } finally { this.readingMarkdown = false }
+            if (valid()) { this.notifications.error('不能打开 ' + kind + '：' + error.message) }
+        } finally { this.readingDocument = false }
     }
 
     readonly watches = new Map<string, {
@@ -831,7 +833,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
 
     setLayout (layout: WorkspaceLayout): void {
         this.quickDocument = null
-        this.markdownGeneration++
+        this.documentGeneration++
         if (layout !== 'terminal' && !this.session?.open) { return }
         if (layout === 'stacked' || layout === 'split') { this.lastSplit = layout }
         this.layout = layout

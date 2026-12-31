@@ -1,5 +1,6 @@
 import { NgModule } from '@angular/core'
 import { WorkbenchComponent, WorkbenchToolbar } from './components/workbench.component'
+import { ThemePickerComponent, ThemeShortcuts } from './components/themePicker.component'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { NgbModule } from '@ng-bootstrap/ng-bootstrap'
@@ -12,7 +13,7 @@ import TabbyTerminalModule from 'tabby-terminal'
 import { SSHProfileSettingsComponent } from './components/sshProfileSettings.component'
 import { SSHPortForwardingModalComponent } from './components/sshPortForwardingModal.component'
 import { SSHPortForwardingConfigComponent } from './components/sshPortForwardingConfig.component'
-import { MarkdownPickerComponent } from './components/markdownPicker.component'
+import { DocumentPickerComponent } from './components/documentPicker.component'
 import { SSHComposerComponent } from './components/sshComposer.component'
 import { SSHSettingsTabComponent } from './components/sshSettingsTab.component'
 import { SSHTabComponent } from './components/sshTab.component'
@@ -46,6 +47,8 @@ import { SFTPTransferDestinationModalComponent } from './components/sftpTransfer
         TabbyTerminalModule,
     ],
     providers: [
+        ThemeShortcuts,
+        { provide: ToolbarButtonProvider, useExisting: ThemeShortcuts, multi: true },
         { provide: ToolbarButtonProvider, useClass: WorkbenchToolbar, multi: true },
         { provide: ConfigProvider, useClass: SSHConfigProvider, multi: true },
         { provide: SettingsTabProvider, useClass: SSHSettingsTabProvider, multi: true },
@@ -56,8 +59,9 @@ import { SFTPTransferDestinationModalComponent } from './components/sftpTransfer
         { provide: SFTPContextMenuItemProvider, useClass: CommonSFTPContextMenu, multi: true },
     ],
     declarations: [
+        ThemePickerComponent,
         WorkbenchComponent,
-        MarkdownPickerComponent,
+        DocumentPickerComponent,
         SSHComposerComponent,
         SSHProfileSettingsComponent,
         SFTPDeleteModalComponent,

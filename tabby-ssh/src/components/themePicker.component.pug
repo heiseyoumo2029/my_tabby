@@ -1,0 +1,40 @@
+.modal-header
+    h4.modal-title 终端配色与快捷键
+    button.btn.btn-link(type='button', (click)='modal.dismiss()', aria-label='关闭') ×
+.modal-body
+    .mb-2 当前：{{colors.current.name}} · 本机{{colors.slot === "lightColorScheme" ? "浅色" : "深色"}}模式。连接专属配色优先，不修改远端 tmux。
+    input.form-control.mb-2(ngbAutofocus, aria-label='搜索配色', placeholder='输入名称、深色或浅色 · ↑ ↓ 预览，Enter 应用，Esc 取消', [ngModel]='query', (ngModelChange)='filter($event)', (keydown)='navigate($event)')
+    .choices
+        .themes
+            button(type='button', *ngFor='let t of results', [class.chosen]='t === selection', [attr.aria-pressed]='t === selection', (click)='select(t)')
+                i([style.background-color]='t.bg', [style.color]='t.fg') Aa
+                | {{t.name}}
+            span(*ngIf='!results.length') 没有匹配的配色
+        .sample(*ngIf='selection as t', [style.background-color]='t.bg', [style.color]='t.fg')
+            .bar([style.background-color]='t.bar', [style.color]='t.barFg || t.fg')
+                span 0:bash
+                strong([style.background-color]='t.active', [style.color]='t.highlight') 10:mg:codex*
+                span 12:mg:cc
+            .example
+                strong {{t.name}}
+                div([style.color]='t.ansi[4]') ~/projects/api · main
+                div $ git status --short
+                div([style.color]='t.ansi[2]') ✓ 已读取配置
+                div([style.color]='t.ansi[1]') ! 发现未提交的更改
+            .ansi
+                span(*ngFor='let c of t.ansi', [style.background-color]='c')
+    .mt-3.mb-1 快捷位 · 按对应快捷键直接应用，点击名称仅预览
+    .slots
+        div(*ngFor='let t of colors.presets; let i = index')
+            kbd {{binding("ssh-color-" + (i+1))}}
+            button.btn.btn-sm.btn-link(type='button', (click)='filter(""); select(t)') {{t.name}}
+            button.btn.btn-sm.btn-secondary(type='button', *ngIf='selection as chosen', [disabled]='colors.busy || t === chosen', (click)='colors.pin(i, chosen)') 将预览存为 {{i+1}}
+    details.mt-3
+        summary 常用快捷键 · 在「设置 → 热键」修改
+        .d-flex.justify-content-between.my-1(*ngFor='let id of shortcuts')
+            span {{label(id)}}
+            kbd {{binding(id)}}
+.modal-footer
+    button.btn.btn-secondary.me-auto(type='button', [disabled]='colors.busy || !colors.canUndo', (click)='apply(null)') 撤销上次配色
+    button.btn.btn-secondary(type='button', (click)='modal.dismiss()') 取消
+    button.btn.btn-primary(type='button', *ngIf='selection as t', [disabled]='colors.busy', (click)='apply(t)') 应用到本机

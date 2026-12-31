@@ -28,9 +28,20 @@ export function renderMarkdown (source: string): string {
 }
 
 const types = new Map(Object.entries({
-    md: 'markdown', markdown: 'markdown', png: 'image/png', jpg: 'image/jpeg',
+    md: 'markdown', markdown: 'markdown', pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg',
     jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
 }))
+
+export function previewLimit (type: string): number {
+    if (type === 'application/pdf') { return 50 * 1024 * 1024 }
+    return type === 'markdown' || type === 'code' ? 512 * 1024 : 8 * 1024 * 1024
+}
+
+// A format check, not a parser. Leave decoding to Chromium's own PDF viewer.
+export function looksLikePDF (bytes: Buffer): boolean {
+    return /^%PDF-(?:1\.[0-7]|2\.0)[\r\n]/.test(bytes.toString('latin1', 0, 9)) &&
+        bytes.subarray(-1024).includes('%%EOF')
+}
 
 export function previewType (name: string): string|null {
     if (/^(?:Dockerfile|Makefile)$|\.(?:tsx?|jsx?|mjs|cjs|py|go|rs|java|kt|sh|bash|c|h|cpp|hpp|cs|rb|php|css|scss|html?|xml|vue|sql|ya?ml|toml|json|ini|conf|log|txt|diff|patch)$/i.test(name)) { return 'code' }
