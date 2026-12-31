@@ -254,6 +254,7 @@ test('project round trip reuses saved profiles without persisting their secrets 
     const saved = ui.projects[0]
     await ui.restore(saved)
     assert.equal(restored, undefined)
+    assert.deepEqual(app.tabs, [tab])
     response = 1
     await ui.restore(saved)
     assert.equal(ui.error, '')

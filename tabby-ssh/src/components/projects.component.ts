@@ -163,7 +163,9 @@ export class ProjectsComponent implements OnDestroy {
     }
 
     private matches (p: Project) {
-        const tabs = sshTabs(this.app)
+        // Matching consumes each candidate once. Never splice a caller-owned
+        // list while the user is only previewing a restore or cancelling it.
+        const tabs = [...sshTabs(this.app)]
         return p.entries.map(e => {
             const match = (t: SSHTabComponent) => t.profile.id === e.profile && endpoint(t.profile.options) === e.endpoint
             let i = tabs.findIndex(t => match(t) && ((t.parent ?? t).customTitle || '') === e.title)
@@ -195,7 +197,7 @@ export class ProjectsComponent implements OnDestroy {
                 const profile = this.profile(entry.profile)
                 const resolved = profile && this.profiles.getConfigProxyForProfile<SSHProfile>(profile)
                 if (!resolved || endpoint(resolved.options) !== entry.endpoint) { throw new Error('配置已移除或目标变化：' + this.label(entry)) }
-                return { entry, profile, tab: current[i], label: resolved.options.user + '@' + resolved.options.host + ':' + resolved.options.port }
+                return { entry, profile, tab: current[i], label: resolved.options.user + '@' + resolved.options.host + ':' + (resolved.options.port || 22) }
             }).filter(r => !reconnect || r.tab && !r.tab.session?.open)
             if (!plan.length) { this.message = '没有已断开的项目标签'; return }
             const result = await this.platform.showMessageBox({ type: 'warning', message: (reconnect ? '仅重连已断开的标签' : '恢复项目') + '：' + p.name,
