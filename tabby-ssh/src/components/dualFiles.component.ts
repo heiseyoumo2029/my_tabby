@@ -26,9 +26,17 @@ function dispatch (): void {
     while (active < 2 && waiting.length) { active++; waiting.shift()!() }
 }
 async function enqueue (task: TabFileTransfer, operation: () => Promise<void>): Promise<void> {
+    let removed = false
     await new Promise<void>(resolve => {
         waiting.push(resolve)
         if (active >= 2) {
+            task.onQueueCancel = () => {
+                const i = waiting.indexOf(resolve)
+                if (i < 0) { return }
+                waiting.splice(i, 1)
+                removed = true
+                resolve()
+            }
             task.setStatus('排队中')
             task.setAction('优先', () => {
                 const i = waiting.indexOf(resolve)
@@ -37,6 +45,8 @@ async function enqueue (task: TabFileTransfer, operation: () => Promise<void>): 
         }
         dispatch()
     })
+    task.onQueueCancel = undefined
+    if (removed) { return }
     try {
         if (task.isCancelled()) { return }
         task.enablePause()
@@ -77,6 +87,7 @@ export class DualFilesComponent implements OnDestroy {
     busy = false
     message = ''
     private closed = false
+    private readonly reloadPending = new Set<Side>()
 
     constructor (public modal: NgbActiveModal, private app: AppService, private platform: PlatformService, private keys: HotkeysService) {}
 
@@ -93,7 +104,16 @@ export class DualFilesComponent implements OnDestroy {
         if (right) { void this.change(this.sides[1], right, peer ? last?.path : undefined) }
     }
 
-    ngOnDestroy (): void { this.closed = true; this.keys.enable() }
+    ngOnDestroy (): void { this.closed = true; this.reloadPending.clear(); this.keys.enable() }
+
+    private flushReload (): void {
+        if (this.busy || this.closed) { return }
+        for (const side of this.reloadPending) {
+            if (side.loading) { continue }
+            this.reloadPending.delete(side)
+            if (side.input === side.path) { void this.load(side, side.path) }
+        }
+    }
 
     private live (s: Source): boolean {
         return !this.closed && sshTabs(this.app).includes(s.tab) && s.tab.session === s.session && !!s.session?.open &&
@@ -143,7 +163,9 @@ export class DualFilesComponent implements OnDestroy {
                 !/[\\/\x00-\x1f]/.test(f.name)).sort((a,b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name))
         } catch (e) {
             if (version === side.version) { side.error = e.message; side.input = side.path }
-        } finally { if (version === side.version) { side.loading = false } }
+        } finally {
+            if (version === side.version) { side.loading = false; this.flushReload() }
+        }
     }
 
     drag (event: DragEvent, from: Side, file: SFTPFile): void {
@@ -189,8 +211,9 @@ export class DualFilesComponent implements OnDestroy {
             const folder = to.path
             const key = JSON.stringify([b.ssh?.serverFingerprint || b.tab.profile.options.host, b.ssh?.authUsername, target])
             if (reserved.has(key)) { throw new Error('目标正在传输或已排队') }
+            if (reserved.size >= 64) { throw new Error('队列已满，最多 64 项') }
             const launch = async () => {
-                if (!bound(a) || !bound(b) || reserved.has(key)) { throw new Error('连接已变化或目标已排队') }
+                if (!bound(a) || !bound(b) || reserved.has(key) || reserved.size >= 64) { throw new Error('连接已变化或目标已排队') }
                 reserved.add(key)
                 const task = new TabFileTransfer(file)
                 try {
@@ -211,14 +234,17 @@ export class DualFilesComponent implements OnDestroy {
                     }
                     if (!this.closed) {
                         this.message = '已复制到 ' + target
-                        if (valid() && to.path === folder && to.input === folder && !to.loading && !this.busy) { await this.load(to, folder) }
+                        if (valid() && to.path === folder && to.input === folder) {
+                            if (!to.loading && !this.busy) { await this.load(to, folder) }
+                            else { this.reloadPending.add(to) }
+                        }
                     }
                 } catch (e) {
                     if (!task.isCancelled()) {
                         task.cancel()
                         task.setStatus('失败：' + e.message)
                         task.setAction('重试', () => {
-                            if (!bound(a) || !bound(b) || reserved.has(key)) {
+                            if (!bound(a) || !bound(b) || reserved.has(key) || reserved.size >= 64) {
                                 task.setStatus('需重新打开双栏，或等待同一目标完成')
                                 return
                             }
@@ -234,6 +260,9 @@ export class DualFilesComponent implements OnDestroy {
             this.message = '已提交，可继续浏览或在传输面板管理任务'
             await launch()
         } catch (e) { this.message = '未完成：' + e.message }
-        finally { if (!submitted) { this.busy = false } }
+        finally {
+            if (!submitted) { this.busy = false }
+            this.flushReload()
+        }
     }
 }

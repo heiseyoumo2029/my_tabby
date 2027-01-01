@@ -7,6 +7,15 @@ h3 SSH
         option(value='auto') 自动紧凑
         option(value='full') 完整
         option(value='compact') 仅图标
+details.mb-2
+    summary 自定义工具栏顺序与显示
+    .d-flex.align-items-center.gap-2(*ngFor='let tool of toolbarItems; index as i')
+        label.me-auto
+            input.me-2(type='checkbox', [checked]='!toolbarHidden.has(tool.id)', (change)='toggleTool(tool.id)')
+            | {{tool.label}}
+        button.btn.btn-link.btn-sm(type='button', [disabled]='i === 0', (click)='moveTool(i, -1)') ↑
+        button.btn.btn-link.btn-sm(type='button', [disabled]='i + 1 === toolbarItems.length', (click)='moveTool(i, 1)') ↓
+    button.btn.btn-secondary.btn-sm(type='button', (click)='resetTools()') 重置工具栏
 label.d-block
     input.me-2(type='checkbox', [(ngModel)]='config.store.ssh.tmuxDragCopy', (ngModelChange)='config.save()')
     | 全屏鼠标拖选后，Ctrl+C 或复制型右键尝试读取 tmux 缓冲区（需确认；Shift 拖选仅使用本地选区）

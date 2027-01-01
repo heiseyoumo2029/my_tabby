@@ -11,6 +11,8 @@ export class SSHConfigProvider extends ConfigProvider {
             taskNotifications: false,
             tmuxDragCopy: true,
             toolbarMode: 'auto',
+            toolbarOrder: [],
+            toolbarHidden: [],
             statusBar: false,
             titleFormat: '',
             remotePathLinks: true,

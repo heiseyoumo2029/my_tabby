@@ -11,7 +11,9 @@ async function main () {
     assert.equal(process.platform, 'win32')
     const exe = path.resolve(process.argv[2])
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'tabby-startup-'))
-    const child = spawn(exe, ['--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', '--user-data-dir=' + temp], {
+    const isolated = process.argv.includes('--check-safe')
+    if (isolated) { fs.writeFileSync(path.join(temp, 'config.yaml'), 'broken: [') }
+    const child = spawn(exe, [...(isolated ? ['--safe-mode'] : []), '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', '--user-data-dir=' + temp], {
         cwd: path.dirname(exe), env: { ...process.env, TABBY_CONFIG_DIRECTORY: temp, ELECTRON_ENABLE_LOGGING: '1' },
         stdio: ['ignore', 'pipe', 'pipe'],
     })
@@ -38,11 +40,17 @@ async function main () {
         await page.waitForFunction(() => document.querySelector('app-root .tab-bar') || window.safeModeReason, { timeout: 60000 })
         const state = await page.evaluate(() => ({
             ready: !!document.querySelector('app-root .tab-bar') && !document.querySelector('.preload-logo'),
+            isolated: !!window.isolatedSafeMode,
             safeMode: window.safeModeReason?.stack ?? String(window.safeModeReason ?? ''),
             plugins: (window.pluginModules ?? []).map(p => p.pluginName),
         }))
         console.log('Packaged renderer:', state)
         assert.equal(state.safeMode, '')
+        assert.equal(state.isolated, isolated)
+        if (isolated) {
+            assert.equal(fs.readFileSync(path.join(temp, 'config.yaml'), 'utf8'), 'broken: [')
+            console.log('Isolated startup bypassed malformed user data without changing it')
+        }
         assert.ok(state.ready && ['core', 'terminal', 'ssh'].every(p => state.plugins.includes(p)), 'Missing shell UI or built-in plugins')
         if (process.argv.includes('--check-markdown')) {
             // Exercise the compiled component from the installed SSH plugin without a live host.

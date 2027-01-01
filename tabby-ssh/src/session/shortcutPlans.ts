@@ -56,7 +56,7 @@ export function keyConflicts (config: Record<string, unknown>, memos: { shortcut
             }
         })
     }
-    const relevant = new Set([...Object.keys(baseKeys), 'ssh-colors', 'ssh-color-1', 'ssh-color-2', 'ssh-color-3', 'ssh-upload-clipboard-image'])
+    const relevant = new Set([...Object.keys(baseKeys), 'ssh-colors', 'ssh-color-1', 'ssh-color-2', 'ssh-color-3', 'ssh-upload-clipboard-image', 'ssh-tmux-copy', 'ssh-repair'])
     for (const [i, a] of used.entries()) {
         if (a.seq[0] === 'ctrl-b') { errors.add('Ctrl-B · tmux 默认前缀 / ' + a.id) }
         for (let j = i + 1; j < used.length; j++) {

@@ -173,6 +173,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
 
     private frontendWriteLock = Promise.resolve()
     private pasteHotkeyActive = false
+    private consumedCopy = false
 
     get terminalInputEnabled (): boolean { return !this.readOnly }
 
@@ -255,7 +256,9 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
             }
             switch (hotkey) {
                 case 'ctrl-c':
-                    if (!this.copyTerminalSelection(false) && !this.readOnly) {
+                    if (this.consumedCopy) { break }
+                    this.consumedCopy = this.copyTerminalSelection(false)
+                    if (!this.consumedCopy && !this.readOnly) {
                         this.forEachFocusedTerminalPane(tab => tab.sendInput('\x03'))
                     }
                     break
@@ -347,6 +350,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
         })
 
         this.subscribeUntilDestroyed(this.hotkeys.hotkeyOff$, hotkey => {
+            if (hotkey === 'ctrl-c') { this.consumedCopy = false }
             if (hotkey === 'paste') {
                 this.pasteHotkeyActive = false
             }

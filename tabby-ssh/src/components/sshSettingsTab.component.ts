@@ -26,6 +26,36 @@ interface PresetTarget {
 })
 export class SSHSettingsTabComponent implements OnDestroy {
     commandSlots = commandSlots
+    toolbarItems = [
+        { id: 'files', label: 'SFTP' }, { id: 'draft', label: '草稿' },
+        { id: 'address', label: '连接信息' }, { id: 'copy', label: '复制按钮' },
+        { id: 'directory', label: '目录模式' }, { id: 'tip', label: '目录提示' },
+        { id: 'reconnect', label: '重连' }, { id: 'all', label: '批量重连' }, { id: 'ports', label: '端口' },
+    ]
+    toolbarHidden = new Set<string>()
+    private initialToolbar = [...this.toolbarItems]
+
+    moveTool (from: number, offset: number): void {
+        const index = from + offset
+        if (index < 0 || index >= this.toolbarItems.length) { return }
+        this.toolbarItems.splice(index, 0, this.toolbarItems.splice(from, 1)[0])
+        this.saveTools()
+    }
+    toggleTool (id: string): void {
+        if (this.toolbarHidden.has(id)) { this.toolbarHidden.delete(id) } else { this.toolbarHidden.add(id) }
+        this.saveTools()
+    }
+    resetTools (): void {
+        this.toolbarItems = [...this.initialToolbar]
+        this.toolbarHidden.clear()
+        this.config.store.ssh.toolbarMode = 'auto'
+        this.saveTools()
+    }
+    private saveTools (): void {
+        this.config.store.ssh.toolbarOrder = this.toolbarItems.map(item => item.id)
+        this.config.store.ssh.toolbarHidden = [...this.toolbarHidden]
+        void this.config.save()
+    }
     Platform = Platform
     defaultX11Display: string
     themes: TmuxTheme[] = tmuxThemes
@@ -110,6 +140,12 @@ export class SSHSettingsTabComponent implements OnDestroy {
         private app: AppService,
         private platform: PlatformService,
     ) {
+        const { toolbarOrder, toolbarHidden } = config.store.ssh
+        if (Array.isArray(toolbarOrder)) {
+            const rank = (id: string) => toolbarOrder.includes(id) ? toolbarOrder.indexOf(id) : toolbarOrder.length
+            this.toolbarItems.sort((a, b) => rank(a.id) - rank(b.id))
+        }
+        if (Array.isArray(toolbarHidden)) { this.toolbarHidden = new Set(toolbarHidden) }
         const saved = tmuxAppearance(config.store.ssh.tmuxAppearance)
         if (saved) { this.preset = { ...this.preset, ...saved } }
         const spec = X11Socket.resolveDisplaySpec()

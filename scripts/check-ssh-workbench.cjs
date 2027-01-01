@@ -23,6 +23,25 @@ module.exports = async function checkWorkbench () {
         check(button && !button.disabled, 'Missing enabled button: ' + text)
         zone.run(() => button.click())
     }
+    // On the disposable hosted runner, exercise the real packaged clipboard
+    // adapter and xterm copy implementation, not the developer's clipboard.
+    const { XTermFrontend, BaseTerminalTabComponent } = window.nodeRequire('tabby-terminal')
+    const { PlatformService } = window.nodeRequire('tabby-core')
+    const io = injector.get(PlatformService)
+    const expected = '大段测试 🌲\r\n'.repeat(85000) + 'end'
+    let text = expected
+    const front = Object.assign(Object.create(XTermFrontend.prototype), {
+        platformService: io, configService: { store: { terminal: { copyAsHTML: true } } },
+        xterm: { hasSelection: () => !!text, getSelection: () => text, clearSelection: () => { text = '' } },
+    })
+    const tabFixture = Object.assign(Object.create(BaseTerminalTabComponent.prototype), {
+        frontend: front, config: { store: { terminal: { rightClick: 'clipboard', protectFullscreenClipboard: true } } },
+        translate: { instant: x => x }, notifications: { notice () {}, error: msg => { throw Error(msg) } },
+        rightMouseDownTime: Date.now(), paste: () => { throw Error('Right click pasted instead of copying') },
+    })
+    await tabFixture.handleRightMouseUp(new MouseEvent('mouseup', { button: 2 }))
+    check(!text && io.readClipboard().replace(/\r\n/g, '\n') === expected.replace(/\r\n/g, '\n'), 'Packaged Windows clipboard lost large Unicode selection')
+    io.setClipboard({ text: '' })
     const colors = open('ssh-theme-picker', {})
     try {
         await flush()

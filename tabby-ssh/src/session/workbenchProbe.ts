@@ -19,7 +19,7 @@ def ai_command(root, fallback):
 
 try:
     if not p['name'].startswith('tmux'):
-        if action not in ('list', 'focus'): result(error='SSH 已离开 tmux')
+        if action not in ('list', 'focus', 'status'): result(error='SSH 已离开 tmux')
         try: cwd = os.readlink('/proc/%s/cwd' % p['pid'])
         except OSError: cwd = ''
         result(focus=local_focus(), path=cwd, panes=[])
@@ -68,7 +68,8 @@ try:
         if not isinstance(wanted_ids, dict) or len(wanted_ids) > 8: result(error='无效的关注清单')
         samples = {}
         fmt = identity + '|#{window_activity}|#{window_bell_flag}|#{pane_dead}|#{pane_dead_status}|#{pane_current_command}'
-        for line in run('list-panes', '-a', '-F', fmt).splitlines():
+        lines = run('display-message', '-p', '-c', tty, '-t', target + ':', fmt) if action == 'status' else run('list-panes', '-a', '-F', fmt)
+        for line in lines.splitlines():
             ident = line.split('|', 1)[0]
             if ident not in wanted_ids: continue
             sample = dict(line=line)
@@ -92,7 +93,7 @@ try:
         fg = processes.get(leader['fg']) if leader else None
         if not fg or fg['tty'] != leader['tty']: result(error='无法确认窗格前台进程')
         result(focus=focus, guard='%s:%s:%s' % (fg['pid'], fg['start'], details[4]), path='', panes=[])
-    if action == 'list':
+    if action in ('list', 'status'):
         fmt = '\t'.join([identity, '#{session_name}', '#{window_name}', '#{window_index}.#{pane_index}',
                          '#{pane_title}', '#{pane_current_command}', '#{pane_current_path}', '#{window_activity}', '#{pane_dead}'])
         by_group = {}

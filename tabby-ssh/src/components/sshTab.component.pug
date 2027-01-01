@@ -1,19 +1,19 @@
 terminal-toolbar([tab]='this', [attr.data-toolbar]='config.store.ssh.toolbarMode')
     i.fas.fa-xs.fa-circle.text-success.me-2(*ngIf='session && session.open')
     i.fas.fa-xs.fa-circle.text-danger.me-2(*ngIf='!session || !session.open')
-    button.btn.btn-sm.btn-link.flex-shrink-0(type='button', (click)='openSFTP()', *ngIf='session?.open', title='SFTP')
+    button.btn.btn-sm.btn-link.flex-shrink-0([style.order]='toolOrder("files")', [class.tool-hidden]='toolHidden("files")', type='button', (click)='openSFTP()', *ngIf='session?.open', title='SFTP')
         i.far.fa-folder-open.me-1
         span SFTP
-    button.btn.btn-sm.btn-link(type='button', *ngIf='session?.open && !readOnly', (click)='openComposer()', title='多行输入编辑器')
+    button.btn.btn-sm.btn-link([style.order]='toolOrder("draft")', [class.tool-hidden]='toolHidden("draft")', type='button', *ngIf='session?.open && !readOnly', (click)='openComposer()', title='多行输入编辑器')
         i.fas.fa-pen.me-1
         span 草稿
     button.btn.btn-sm.btn-warning(*ngIf='readOnly', (click)='toggleObservation()', title='解除只读；SFTP 独立') 只读 · 解锁
-    strong(
+    strong([style.order]='toolOrder("address")', [class.tool-hidden]='toolHidden("address")',
         style='user-select: text; cursor: text;'
         onclick='event.stopPropagation()'
     ) {{profile.options.user}}@{{profile.options.host}}:{{profile.options.port ?? 22}}
 
-    .me-auto.ms-2.d-flex((click)='$event.stopPropagation()')
+    .me-auto.ms-2.d-flex([style.order]='toolOrder("copy")', [class.tool-hidden]='toolHidden("copy")', (click)='$event.stopPropagation()')
         button.btn.btn-sm.btn-link(type='button', title='Copy host', (mousedown)='$event.preventDefault()', (click)='copyConnectionDetail("host")')
             i.fas.fa-server.compact-icon
             span(translate) Copy host
@@ -28,7 +28,7 @@ terminal-toolbar([tab]='this', [attr.data-toolbar]='config.store.ssh.toolbarMode
             i.fas.fa-folder(*ngIf='!copyingPath')
             span(translate) Copy current path
 
-    .me-2.d-flex.align-items-center((click)='$event.stopPropagation()')
+    .me-2.d-flex.align-items-center([style.order]='toolOrder("directory")', [class.tool-hidden]='toolHidden("directory")', (click)='$event.stopPropagation()')
         select.form-select.form-select-sm([ngModel]='directoryMode', (ngModelChange)='directoryMode = $event; focusPathTerminal()', aria-label='Directory detection mode')
             option(value='auto', translate) Automatic directory
             option(value='manual', translate) Manual directory
@@ -41,7 +41,7 @@ terminal-toolbar([tab]='this', [attr.data-toolbar]='config.store.ssh.toolbarMode
             aria-label='Manual working directory'
         )
 
-    .me-2(
+    .me-2([style.order]='toolOrder("tip")', [class.tool-hidden]='toolHidden("tip")',
         ngbDropdown,
         container='body',
         *ngIf='session && !session.supportsWorkingDirectory()',
@@ -56,17 +56,17 @@ terminal-toolbar([tab]='this', [attr.data-toolbar]='config.store.ssh.toolbarMode
                     div(translate) Learn how to allow Tabby to detect remote shell's working directory.
                 i.fas.fa-arrow-right.ms-4
 
-    button.btn.btn-sm.btn-link.me-2((click)='reconnect()', title='重新连接')
+    button.btn.btn-sm.btn-link.me-2([style.order]='toolOrder("reconnect")', [class.tool-hidden]='toolHidden("reconnect")', (click)='reconnect()', title='重新连接')
         i.fas.fa-redo
         span(translate) Reconnect
 
-    button.btn.btn-sm.btn-link.me-2(title='批量重连', (click)='reconnectAllSSH()', [disabled]='reconnectingAllSSH')
+    button.btn.btn-sm.btn-link.me-2([style.order]='toolOrder("all")', [class.tool-hidden]='toolHidden("all")', title='批量重连', (click)='reconnectAllSSH()', [disabled]='reconnectingAllSSH')
         i.fas.fa-sync-alt
         span(translate) Reconnect all SSH tabs
 
 
 
-    button.btn.btn-sm.btn-link(
+    button.btn.btn-sm.btn-link([style.order]='toolOrder("ports")', [class.tool-hidden]='toolHidden("ports")',
         *ngIf='session && session.open && hostApp.platform !== Platform.Web',
         title='端口转发', (click)='showPortForwarding()'
     )

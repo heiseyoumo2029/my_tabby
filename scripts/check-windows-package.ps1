@@ -12,4 +12,6 @@ if (!$exe) { throw 'Tabby.exe missing' }
 $extra = @()
 if ($CheckMarkdown) { $extra += '--check-markdown' }
 node "$PSScriptRoot/check-windows-startup.cjs" "$exe" @extra
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($CheckMarkdown) { node "$PSScriptRoot/check-windows-startup.cjs" "$exe" --check-safe }
 exit $LASTEXITCODE

@@ -9,7 +9,8 @@ class FileTransfer {
     increaseProgress (bytes) { this.bytes += bytes }
     isCancelled () { return this.cancelled }
     cancel () { this.cancelled = true; this.close() }
-    setStatus () {}
+    setStatus (s) { this.status = s }
+    getStatus () { return this.status || '' }
 }
 const source = fs.readFileSync('tabby-ssh/src/session/tabTransfer.ts', 'utf8')
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
@@ -63,6 +64,19 @@ async function main () {
     assert.equal(f.files.get('/to').toString(), 'abcdef')
     assert.equal(t.bytes, 6)
     assert.equal(t.isComplete(), true)
+
+    f = fixture('abcdef')
+    t = new TabFileTransfer(file)
+    t.enablePause()
+    t.control()
+    const paused = t.run(f.source, f.destination, '/to')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(t.getControlLabel(), '继续')
+    assert.equal(t.bytes, 0)
+    t.control()
+    await paused
+    assert.equal(t.bytes, 6)
+    assert.equal(t.getControlLabel(), '')
 
     f = fixture('abcdef', { existing: true })
     t = new TabFileTransfer(file)

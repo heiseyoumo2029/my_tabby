@@ -97,3 +97,6 @@ terminal-toolbar[data-toolbar="compact"] { @include compact-toolbar; }
 }
 :host.workspace-split > .ssh-status { grid-column: 1 / -1; grid-row: 3; }
 :host.workspace-stacked > .ssh-status { grid-row: 5; }
+
+terminal-toolbar .tool-hidden { display: none !important; }
+terminal-toolbar > .fa-circle { order: -100; }

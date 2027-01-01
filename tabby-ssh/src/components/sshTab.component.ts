@@ -52,6 +52,15 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     @HostBinding('style.--ssh-terminal-track') get terminalTrack (): string { return this.terminalShares[this.lastSplit] + 'fr' }
     @HostBinding('style.--ssh-files-track') get filesTrack (): string { return (100 - this.terminalShares[this.lastSplit]) + 'fr' }
     @HostBinding('class.workspace-files') get fileLayout (): boolean { return this.layout === 'files' }
+    toolOrder (key: string): number {
+        const order = this.config.store.ssh.toolbarOrder
+        const index = Array.isArray(order) ? order.indexOf(key) : -1
+        return index < 0 ? 0 : index - order.length
+    }
+    toolHidden (key: string): boolean {
+        const hidden = this.config.store.ssh.toolbarHidden
+        return Array.isArray(hidden) && hidden.includes(key)
+    }
     workStatus = ''
     workPath = ''
     private statusBusy = false
@@ -224,7 +233,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         if ((!format && !settings.statusBar) || !this.hasFocus || document.hidden || !shell || !ssh?.open || this.statusBusy) { return }
         this.statusBusy = true
         try {
-            const snapshot = settings.workbenchEnabled ? await ssh.workbench(shell, this.tmuxSocketPath, this.tmuxExecutablePath, 'list').catch(() => null) : null
+            const snapshot = settings.workbenchEnabled ? await ssh.workbench(shell, this.tmuxSocketPath, this.tmuxExecutablePath, 'status').catch(() => null) : null
             if (this.disposed || this.session?.shell !== shell || this.sshSession !== ssh || !this.hasFocus) { return }
             const active = snapshot?.panes.find(p => p.active)
             this.workPath = snapshot?.path || ''
@@ -263,7 +272,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     private readingClipboard = false
     protected copyRemoteDrag (): boolean {
         if (this.readingClipboard) { return true }
-        if (!this.frontend?.recentRemoteDrag() || !this.config.store.ssh.tmuxDragCopy) { return false }
+        if (!this.frontend?.recentRemoteDrag() || !this.config.store.ssh.tmuxDragCopy || this.readOnly) { return false }
         this.frontend.forgetRemoteDrag()
         void this.copyTmuxBuffer(true)
         return true

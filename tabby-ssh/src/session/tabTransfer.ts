@@ -7,6 +7,7 @@ import { posix as path } from 'path'
 export class TabFileTransfer extends FileTransfer {
     private action?: { label: string, run: () => void }
     private resume?: () => void
+    onQueueCancel?: () => void
     private pausable = false
     setAction (label: string, run: () => void): void { this.action = { label, run } }
     enablePause (): void { this.pausable = true; this.action = undefined }
@@ -43,6 +44,8 @@ export class TabFileTransfer extends FileTransfer {
     isComplete (): boolean { return this.done }
     close (): void {
         this.resume?.()
+        this.onQueueCancel?.()
+        this.onQueueCancel = undefined
         this.action = undefined
         // The asynchronous transfer loop owns and closes both handles.
     }
