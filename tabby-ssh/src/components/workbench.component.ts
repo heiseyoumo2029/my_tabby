@@ -7,7 +7,9 @@ import { HostOverviewComponent } from './hostOverview.component'
 import { DualFilesComponent } from './dualFiles.component'
 import { taskLabel, workMatches, WorkAction, WorkPane } from '../session/workbench'
 
-type View = 'jump'|'tree'|'tasks'|'recent'
+import { checkedProjects, checkedSlots, connectionKey, endpoint, PaneSlot, Project, ProjectEntry } from '../session/projects'
+
+type View = 'jump'|'tree'|'tasks'|'recent'|'project'
 interface Source {
     tab: SSHTabComponent
     title: string
@@ -23,6 +25,9 @@ interface Source {
 interface Row {
     source?: Source
     profile?: string
+    doc?: string
+    memo?: string
+    offline?: boolean
     title: string
     detail: string
     pane?: WorkPane
@@ -35,6 +40,10 @@ export class WorkbenchToolbar extends ToolbarButtonProvider {
     constructor (private dialogs: NgbModal, hotkeys: HotkeysService, private config: ConfigService, private app: AppService) {
         super()
         hotkeys.hotkey$.subscribe(id => {
+            if (/^ssh-pane-slot-[1-9]$/.test(id)) {
+                queueMicrotask(() => this.open('tree',id))
+                return
+            }
             if (id === 'ssh-recent' || id === 'ssh-next-task') {
                 queueMicrotask(() => this.open(id === 'ssh-recent' ? 'recent' : 'tasks', id))
                 return
@@ -43,7 +52,7 @@ export class WorkbenchToolbar extends ToolbarButtonProvider {
                 queueMicrotask(() => this.tool(id))
                 return
             }
-            const view = id === 'ssh-jump' ? 'jump' : id === 'ssh-tmux-tree' ? 'tree' : id === 'ssh-tasks' ? 'tasks' : null
+            const view = id === 'ssh-project-search' ? 'project' : id === 'ssh-jump' ? 'jump' : id === 'ssh-tmux-tree' ? 'tree' : id === 'ssh-tasks' ? 'tasks' : null
             // xterm must finish consuming the hotkey before the modal disables it.
             if (view) { queueMicrotask(() => this.open(view)) }
         })
@@ -77,6 +86,16 @@ export class WorkbenchToolbar extends ToolbarButtonProvider {
         if (this.dialogs.hasOpenModals()) { return }
         const ref = this.dialogs.open(WorkbenchComponent, { size: 'lg' })
         ref.closed.subscribe(id => {
+            if (id?.projectTab) {
+                ref.hidden.subscribe(() => {
+                    const t: SSHTabComponent = id.projectTab
+                    if (t.session !== id.session || t.sshSession !== id.ssh || !t.session?.open || !t.sshSession?.open) { return }
+                    this.app.selectTab(t.parent ?? t)
+                    t.revealTerminal()
+                    if (id.doc) { void t.readFileLink({path:id.doc}) }
+                    else if (id.memo) { t.openComposer(id.memo) }
+                })
+            }
             if (id?.reader) {
                 ref.hidden.subscribe(() => {
                     if (id.reader.session === id.session) { id.reader.openPaneReader(id.pane) }
@@ -116,8 +135,14 @@ export class WorkbenchComponent implements OnDestroy {
     pending?: { row: Row, action: WorkAction, label: string, named: boolean }
     private stopped = false
     private renderTimer?: ReturnType<typeof setTimeout>
-    rowKey = (_: number, row: Row): string => row.source ?
-        this.sources.indexOf(row.source) + ':' + (row.pane?.id ?? 'tab') : 'profile:' + row.profile
+    projects: Project[] = []
+    project?: Project
+    slots: PaneSlot[] = []
+    slot = 1
+    private slotVersion = ''
+    get favorite (): PaneSlot|undefined { return this.slots.find(x => x.n === this.slot) }
+    rowKey = (_: number, row: Row): string => JSON.stringify([row.source ? this.sources.indexOf(row.source) : -1,
+        row.profile, row.pane?.id, row.doc, row.memo, row.offline ? row.title : ''])
     private timer?: ReturnType<typeof setTimeout>
     private saved: Row[] = []
     private collapsed = new Map<Source, Set<string>>()
@@ -149,7 +174,90 @@ export class WorkbenchComponent implements OnDestroy {
                 this.saved.push({ profile: p.id, title: p.name, detail: '已保存 · ' + (p.options?.host ?? '') })
             }
         }
-        void this.refresh()
+        const cfg = this.config.store.ssh
+        try {
+            this.projects = checkedProjects(cfg.projects ?? [])
+            this.project = this.projects.find(p => this.sources.some(s => s.tab.hasFocus && s.tab.projectName === p.name)) ?? this.projects[0]
+        } catch (e) { this.error = e.message }
+        try {
+            this.slots = checkedSlots(cfg.paneSlots ?? [])
+            this.slotVersion = JSON.stringify(cfg.paneSlots ?? [])
+        } catch (e) { this.error = e.message }
+        if (/^ssh-pane-slot-[1-9]$/.test(this.shortcut)) {
+            this.slot = Number(this.shortcut.slice(-1))
+            this.rebuild()
+            void this.jumpSlot()
+        } else { void this.refresh() }
+    }
+
+    private slotTarget (s: Source): string {
+        const key = connectionKey(s.tab)
+        return key ? JSON.stringify([key,s.socket,s.exe]) : ''
+    }
+
+    async storeSlot (row?: Row): Promise<void> {
+        if (this.busy || this.loading || this.pending) { return }
+        this.busy = true
+        this.error = ''
+        try {
+            const cfg = this.config.store.ssh, old = cfg.paneSlots
+            const next = this.slots.filter(x => x.n !== this.slot)
+            if (row) {
+                const s = row.source!, p = row.pane!
+                const target = this.slotTarget(s)
+                if (!this.live(s) || !s.ssh?.open || !s.session?.open || !target || s.cached || !s.panes.includes(p)) {
+                    throw new Error('连接未验证或数据过期，请刷新')
+                }
+                next.push({ n:this.slot, target, pane:p.id, label:(s.title + ' · ' + row.title).slice(0,160) })
+            }
+            if (JSON.stringify(old ?? []) !== this.slotVersion) { throw new Error('收藏已变化，请重新打开工作台') }
+            const value = checkedSlots(next)
+            cfg.paneSlots = value
+            try { await this.config.save() } catch (e) { cfg.paneSlots = old; throw e }
+            this.slots = value
+            this.slotVersion = JSON.stringify(value)
+        } catch (e) { this.error = e.message } finally { this.busy = false }
+    }
+
+    async jumpSlot (): Promise<void> {
+        if (this.busy || this.loading || this.pending) { return }
+        const slot = this.favorite
+        if (!slot) { this.error = '该位置尚未收藏窗格'; return }
+        const targets = this.sources.filter(s => this.live(s) && s.ssh?.open && s.session?.open && this.slotTarget(s) === slot.target)
+        if (!targets.length) { this.error = '请先连接收藏对应的主机与账号，确认指纹及 tmux 路径未变'; return }
+        this.error = this.query = ''
+        this.collapsed.clear()
+        this.busy = true
+        const matches: Row[] = []
+        try {
+            for (const s of targets) {
+                if (this.stopped) { return }
+                try {
+                    const state = await this.request(s,'list')
+                    if (!this.live(s) || this.slotTarget(s) !== slot.target) { continue }
+                    s.panes = state.panes
+                    s.cached = false
+                    s.path = state.path
+                    const p = s.panes.find(x => x.id === slot.pane)
+                    if (p) { matches.push({source:s,pane:p,title:p.session + ':' + p.index + ' · ' + p.window,detail:p.path}) }
+                } catch { s.panes = []; s.message = '未能读取窗格' }
+            }
+        } finally { this.busy = false }
+        if (this.stopped) { return }
+        this.rebuild(true)
+        if (!matches.length) { this.error = '未找到原窗格，可能已关闭、重启或无法读取'; return }
+        if (matches.length > 1) {
+            this.rows = matches.map(r => ({...r,title:'标签 ' + (this.sources.indexOf(r.source!)+1) + ' · ' + r.title}))
+            this.error = '多个标签匹配，请选择目标'
+            return
+        }
+        await this.choose(matches[0])
+    }
+
+    private member (s: Source, e: ProjectEntry): boolean {
+        return !!s.ssh?.open && !!s.session?.open && !!e.user && !!e.fingerprint &&
+            e.profile === s.tab.profile.id && e.endpoint === endpoint(s.tab.profile.options) &&
+            e.user === s.ssh.authUsername && e.fingerprint === s.ssh.serverFingerprint
     }
 
     private stopCycling = () => {
@@ -221,7 +329,8 @@ export class WorkbenchComponent implements OnDestroy {
         if (!this.queryRemote && !watchedOnly) { this.rebuild(); this.advance(); return }
         this.loading = true
         this.rebuild()
-        const queue = watchedOnly ? this.sources.filter(s => s.tab.watching) : [...this.sources]
+        const queue = watchedOnly ? this.sources.filter(s => s.tab.watching) :
+            this.view === 'project' ? this.sources.filter(s => this.project?.entries.some(e => this.member(s,e))) : [...this.sources]
         const worker = async () => {
             while (queue.length && !this.stopped) {
                 const s = queue.shift()!
@@ -262,6 +371,12 @@ export class WorkbenchComponent implements OnDestroy {
         }
     }
 
+    selectProject (p: Project): void {
+        this.project = p
+        this.rebuild(true)
+        void this.refresh()
+    }
+
     mode (view: View): void {
         this.stopCycling()
         this.onlyPending = this.chooseNext = false
@@ -281,9 +396,33 @@ export class WorkbenchComponent implements OnDestroy {
     rebuild (reset = false): void {
         const old = reset ? null : this.rows[this.cursor]
         const rows: Row[] = []
+        const project = this.view === 'project' ? this.project : undefined
+        const offline = new Set<string>()
+        for (const e of project?.entries ?? []) {
+            if (this.sources.some(s => this.member(s,e)) || offline.has(e.profile)) { continue }
+            offline.add(e.profile)
+            const title = this.config.store.profiles.find(p => p.id === e.profile)?.name || e.title || e.profile
+            if (workMatches(this.query,title,e.folder)) {
+                rows.push({ title, profile:e.profile, offline:true, detail:'离线或身份不匹配 · 从项目分组恢复连接' })
+            }
+        }
         for (const s of this.sources) {
+            if (this.view === 'project') {
+                const entries = project?.entries.filter(e => this.member(s,e))
+                if (!entries?.length || !project) { continue }
+                const docs = new Set(entries.flatMap(e => e.docs.map(d => d.path)))
+                for (const d of s.tab.filePanel?.documents ?? []) { if (d.file) { docs.add(d.file.fullPath) } }
+                for (const doc of docs) {
+                    if (workMatches(this.query,s.title,doc)) { rows.push({ source:s,doc,title:'文档 · ' + doc,detail:s.title }) }
+                }
+                for (const memo of new Set(project.memos.filter(Boolean))) {
+                    if (!s.tab.readOnly && workMatches(this.query,s.title,memo)) {
+                        rows.push({source:s,memo,title:'备忘录 · ' + memo,detail:'追加到草稿，不执行 · ' + s.title})
+                    }
+                }
+            }
             const show = workMatches(this.query, s.title, s.path, s.tab.title || '')
-            if (this.view !== 'tasks' && (this.view === 'jump' || !s.panes.length) && show) {
+            if (this.view !== 'tasks' && (this.view === 'jump' || this.view === 'project' || !s.panes.length) && show) {
                 rows.push({ source: s, title: s.title, detail: [s.message || 'SSH 标签', s.path].join(' · ') })
             }
             let group = '', win = ''
@@ -317,7 +456,7 @@ export class WorkbenchComponent implements OnDestroy {
             rows.sort((a, b) => rank(b) - rank(a))
         }
         this.rows = rows
-        const previousIndex = old ? rows.findIndex(r => r.source === old.source && r.profile === old.profile && r.pane?.id === old.pane?.id) : -1
+        const previousIndex = old ? rows.findIndex(r => this.rowKey(0,r) === this.rowKey(0,old)) : -1
         if (this.view === 'recent' && !this.query && !this.recentSelected) {
             this.cursor = Math.max(0, rows.findIndex(r => !r.source?.tab.hasFocus || r.pane && !r.pane.active))
         } else {
@@ -355,6 +494,15 @@ export class WorkbenchComponent implements OnDestroy {
         this.stopCycling()
         this.chooseNext = false
         const s = row.source
+        if (row.offline) { this.modal.close('ssh-projects'); return }
+        if (this.view === 'project' && (!s || !this.live(s) || !this.project?.entries.some(e => this.member(s,e)))) {
+            this.error = '项目连接已变化，请重新打开工作台'
+            return
+        }
+        if (s && (row.doc || row.memo)) {
+            this.modal.close({projectTab:s.tab, session:s.session, ssh:s.ssh, doc:row.doc, memo:row.memo})
+            return
+        }
         if (row.pane && s && (this.hidden(s, row.pane, true) || this.hidden(s, row.pane, false))) { return }
         if (!s || row.pane && (!row.pane.active || s.cached)) {
             this.ask(row, 'jump', s ? '定位窗格（共享客户端也可能切换）' : '打开已保存的 SSH 连接')

@@ -165,15 +165,23 @@ export class ResumableTransfer extends FileTransfer {
             digest: this.sourceStamp && this.getCompletedBytes() === this.size ? this.hash.copy().digest('hex') : null }
     }
 
+    private interrupted = false
+    canRetry (): boolean {
+        return this.interrupted && !this.busy && !this.exporting && !this.isComplete() && !this.isCancelled()
+    }
+    async retry (): Promise<void> { if (this.canRetry()) { await this.run() } }
+
     async run (): Promise<void> {
         if (this.busy || this.exporting || this.isComplete() || this.isCancelled()) { return }
         this.busy = true
+        this.interrupted = false
         this.paused = false
         this.setStatus('正在连接')
         try {
             await FileTransfer.during(this, this.getName(), () => this.attempt())
         } catch (e) {
             if (!this.isCancelled()) {
+                this.interrupted = !this.paused
                 this.setStatus('已中断：' + e.message)
                 this.report(e.message)
             }

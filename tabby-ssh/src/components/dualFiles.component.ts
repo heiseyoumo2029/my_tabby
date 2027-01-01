@@ -1,7 +1,8 @@
 import { applyChanges, Change, compareTrees, defaultExclusions, textDifference, Tree } from '../session/directoryDiff'
+import { checkedPlans, connectionKey, SyncPlan } from '../session/projects'
 import { Component, OnDestroy } from '@angular/core'
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
-import { AppService, FileTransfer, HotkeysService, PlatformService, SplitTabComponent } from 'tabby-core'
+import { AppService, ConfigService, FileTransfer, HotkeysService, PlatformService, SplitTabComponent } from 'tabby-core'
 import { posix as path } from 'path'
 import { SFTPFile, SFTPSession } from '../session/sftp'
 import { TabFileTransfer } from '../session/tabTransfer'
@@ -269,10 +270,89 @@ export class DualFilesComponent implements OnDestroy {
     }
     private readonly reloadPending = new Set<Side>()
 
-    constructor (public modal: NgbActiveModal, private app: AppService, private platform: PlatformService, private keys: HotkeysService) {}
+    constructor (public modal: NgbActiveModal, private app: AppService, private platform: PlatformService, private keys: HotkeysService, private config: ConfigService) {}
+
+    plans: SyncPlan[] = []
+    selectedPlan?: SyncPlan
+    planName = ''
+    private plansVersion = ''
+
+    async savePlan (remove = false): Promise<void> {
+        if (this.busy || this.sides.some(s => s.loading)) { return }
+        this.busy = true
+        try {
+            const cfg = this.config.store.ssh, old = cfg.syncPlans
+            if (this.plansVersion !== JSON.stringify(old ?? [])) { throw new Error('方案已变化，请重新打开双栏') }
+            const next = [...this.plans]
+            if (remove) {
+                if (!this.selectedPlan || !next.includes(this.selectedPlan)) { return }
+                next.splice(next.indexOf(this.selectedPlan),1)
+            } else {
+                const sides = this.sides.map(s => {
+                    if (!s.src || !this.live(s.src) || !s.sftp || s.path !== s.input || s.error) { throw new Error('请先进入两侧目录') }
+                    return { target:connectionKey(s.src.tab), path:s.path }
+                })
+                next.push({ name:this.planName.trim(), sides, exclusions:this.exclusions, verify:this.verify })
+            }
+            const value = checkedPlans(next)
+            cfg.syncPlans = value
+            try { await this.config.save() } catch (e) { cfg.syncPlans = old; throw e }
+            this.plans = value
+            this.plansVersion = JSON.stringify(value)
+            this.selectedPlan = remove ? undefined : value[value.length-1]
+            this.planName = ''
+            this.message = remove ? '已移除方案，未删除任何文件' : '已保存目录和比较规则，不含登录凭据'
+        } catch (e) { this.message = e.message } finally { this.busy = false; this.flushReload() }
+    }
+
+    async loadPlan (): Promise<void> {
+        const plan = this.selectedPlan
+        if (!plan || !this.plans.includes(plan) || this.busy || this.sides.some(s => s.loading)) { return }
+        this.busy = true
+        this.clearPlan()
+        this.dragging = undefined
+        this.message = '正在核对两端连接和目录…'
+        try {
+            // Prepare both lists separately. A failed second read must not change the first panel.
+            const sources = plan.sides.map((side,i) => {
+                const matches = this.sources.filter(s => this.live(s) && connectionKey(s.tab) === side.target)
+                const selected = this.sides[i].src
+                if (selected && matches.includes(selected)) { return selected }
+                if (matches.length !== 1) { throw new Error('请连接原主机与账号并核对指纹；同一主机有多个标签时请先在对应栏选择') }
+                return matches[0]
+            })
+            const prepared = await Promise.all(sources.map(async (src,i) => {
+                const folder = path.resolve(plan.sides[i].path)
+                const sftp = await src.ssh!.openSFTP()
+                if (!this.live(src)) { throw new Error('连接已变化') }
+                const files = this.listing(folder,await sftp.readdir(folder))
+                return { src,sftp,files,path:folder,input:folder }
+            }))
+            if (sources.some((src,i) => !this.live(src) || connectionKey(src.tab) !== plan.sides[i].target)) {
+                throw new Error('连接已变化，未载入')
+            }
+            this.sides.forEach((s,i) => {
+                Object.assign(s,prepared[i],{anchor:undefined,error:''})
+                s.version++
+                s.selected.clear()
+                if (s.viewport) { s.viewport.scrollTop = 0 }
+                this.windowFiles(s)
+                this.reloadPending.delete(s)
+            })
+            this.exclusions = plan.exclusions
+            this.verify = plan.verify
+            this.busy = false
+            await this.compare()
+        } catch (e) { this.message = e.message } finally { this.busy = false; this.flushReload() }
+    }
 
     ngOnInit (): void {
         this.keys.disable()
+        try {
+            const raw = this.config?.store.ssh.syncPlans ?? []
+            this.plans = checkedPlans(raw)
+            this.plansVersion = JSON.stringify(raw)
+        } catch (e) { this.message = e.message }
         this.sources = sshTabs(this.app).filter(t => t.session?.open && t.sshSession?.open).map(source)
         const left = this.sources.find(s => s.tab.hasFocus) ?? this.sources[0]
         if (!left) { return }
@@ -357,8 +437,7 @@ export class DualFilesComponent implements OnDestroy {
             side.selected.clear()
             side.anchor = undefined
             side.sftp = client
-            side.files = files.filter(f => f.name && f.name !== '.' && f.name !== '..' && path.join(folder, f.name) === f.fullPath &&
-                !/[\\/\x00-\x1f]/.test(f.name)).sort((a,b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name))
+            side.files = this.listing(folder,files)
             if (changed && side.viewport) { side.viewport.scrollTop = 0 }
             this.windowFiles(side)
         } catch (e) {
@@ -366,6 +445,11 @@ export class DualFilesComponent implements OnDestroy {
         } finally {
             if (version === side.version) { side.loading = false; this.flushReload() }
         }
+    }
+
+    private listing (folder: string, files: SFTPFile[]): SFTPFile[] {
+        return files.filter(f => f.name && f.name !== '.' && f.name !== '..' && path.join(folder, f.name) === f.fullPath &&
+            !/[\\/\x00-\x1f]/.test(f.name)).sort((a,b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name))
     }
 
     drag (event: DragEvent, from: Side, file: SFTPFile): void {
@@ -449,8 +533,9 @@ export class DualFilesComponent implements OnDestroy {
                                 return
                             }
                             task.close()
+                            task.setStatus('已重新提交')
                             void launch().catch(() => null)
-                        })
+                        },true)
                     }
                     throw e
                 } finally { reserved.delete(key) }

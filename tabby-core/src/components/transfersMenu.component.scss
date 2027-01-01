@@ -9,6 +9,9 @@
     }
 }
 
+.history { max-height: 33vh; overflow: auto; }
+.history input { min-width: 0; }
+
 .transfer {
     display: flex;
     align-items: center;

@@ -7,6 +7,8 @@ import { commandSlots, commandId } from './session/shellCommands'
 @Injectable()
 export class SSHHotkeyProvider extends HotkeyProvider {
     hotkeys: HotkeyDescription[] = [
+        { id: 'ssh-project-search', name: 'SSH：项目内搜索' },
+        ...Array.from({length:9}, (_,i) => ({id:'ssh-pane-slot-' + (i+1), name:'SSH：定位收藏窗格 ' + (i+1)})),
         { id: 'ssh-recent', name: 'SSH：最近访问的标签与窗格' },
         { id: 'ssh-next-task', name: 'SSH：下一个待处理任务' },
         { id: 'ssh-hosts', name: 'SSH：主机资源概览' },

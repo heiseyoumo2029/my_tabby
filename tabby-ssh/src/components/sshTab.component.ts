@@ -530,12 +530,13 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
 
     readonly drafts = new DraftBook()
 
-    openComposer (): void {
+    openComposer (initialMemo = ''): void {
         if (this.disposed || this.activeKIPrompt || this.readOnly || !this.session?.open || this.ngbModal.hasOpenModals()) { return }
         this.focusPathTerminal()
         if (!this.hasFocus || this.fileLayout) { return }
         const modal = this.ngbModal.open(SSHComposerComponent, { size: 'lg', backdrop: 'static' })
         modal.componentInstance.tab = this
+        modal.componentInstance.initialMemo = initialMemo
         modal.hidden.subscribe(() => {
             if (!this.disposed && this.hasFocus && !this.fileLayout && !this.ngbModal.hasOpenModals()) { this.focusPathTerminal() }
         })
@@ -575,7 +576,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         })
     }
 
-    private async readFileLink (ref: FileRef): Promise<void> {
+    async readFileLink (ref: FileRef): Promise<void> {
         const ssh = this.sshSession, session = this.session
         if (!ssh?.open || !session?.open || !this.hasFocus || this.activeKIPrompt) { return }
         const gen = ++this.documentGeneration

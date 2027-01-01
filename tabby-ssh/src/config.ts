@@ -24,6 +24,8 @@ export class SSHConfigProvider extends ConfigProvider {
             colorPresets: [],
             directoryBookmarks: [],
             projects: [],
+            paneSlots: [],
+            syncPlans: [],
             shortcutBackup: null,
             commands: Object.fromEntries(commandSlots.map(n => [n, { text: '', execute: false }])),
             winSCPPath: null,

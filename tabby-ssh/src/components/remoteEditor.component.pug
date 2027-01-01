@@ -10,14 +10,31 @@
             option(value='') ＋ 同目录文件
             option(*ngFor='let f of available', [value]='f.fullPath') {{f.name}}
     small.d-block.text-break {{current?.path || path}} · Ctrl+F 查找/替换 · Ctrl+S 保存
-    .editor-wrap
+    .editor-wrap([class.compact]='!!merge || !!diff')
         div(#host)
         article.markdown-document(*ngIf='preview', [innerHTML]='html')
     .text-warning.text-break(role='alert') {{error}}
     .text-break(role='status') {{busy ? '处理中…' : message}}
     .comparison(*ngIf='diff')
         div(*ngFor='let change of diff', [class]='change.added ? "added" : change.removed ? "removed" : "unchanged"') {{change.added ? "+ " : change.removed ? "− " : "  "}}{{change.value}}
+    .merge(*ngIf='merge as m')
+        strong {{m.plan.conflicts.length}} 处冲突 · 不重叠的修改将自动合并。修改编辑区会取消本次比较。
+        div(*ngFor='let c of m.plan.conflicts')
+            small 原始文件第 {{c.line}} 行附近
+            .versions
+                div
+                    button.btn.btn-sm.btn-secondary([class.active]='c.choice === "base"', (click)='c.choice = "base"') 采用原始
+                    pre {{c.base || "（空）"}}
+                div
+                    button.btn.btn-sm.btn-secondary([class.active]='c.choice === "local"', (click)='c.choice = "local"') 采用本地
+                    pre {{c.local || "（空）"}}
+                div
+                    button.btn.btn-sm.btn-secondary([class.active]='c.choice === "remote"', (click)='c.choice = "remote"') 采用远端
+                    pre {{c.remote || "（空）"}}
+        button.btn.btn-sm.btn-primary((click)='applyMerge()') 合入编辑区
+        button.btn.btn-sm.btn-link((click)='merge = undefined') 取消合并
 .modal-footer
+    button.btn.btn-sm.btn-secondary(type='button', [disabled]='busy || !current', (click)='compareRemote()') 三方合并
     input.form-control.form-control-sm.w-auto(type='number', min='1', [(ngModel)]='line', aria-label='行号', (keydown.enter)='go()')
     button.btn.btn-sm.btn-secondary(type='button', (click)='go()') 跳行
     button.btn.btn-sm.btn-secondary(type='button', [disabled]='busy || !current', (click)='preview = !preview; render()') Markdown 预览
@@ -25,4 +42,4 @@
         input.me-1(type='checkbox', [(ngModel)]='backup', [disabled]='busy')
         | 备份原文件
     button.btn.btn-secondary(type='button', [disabled]='busy || !current', (click)='open(current!.path,true)') 重载
-    button.btn.btn-primary(type='button', [disabled]='busy || !current || current.text === current.original', (click)='save()') {{diff ? "确认保存…" : "保存前比较"}}
+    button.btn.btn-primary(type='button', [disabled]='busy || !!merge || !current || current.text === current.original', (click)='save()') {{diff ? "确认保存…" : "保存前比较"}}

@@ -1,5 +1,7 @@
 export type Bindings = Record<string, (string|string[])[]>
 export const baseKeys: Bindings = {
+    'ssh-project-search': ['Ctrl-Alt-F'],
+    ...Object.fromEntries(Array.from({length:9}, (_,i) => ['ssh-pane-slot-' + (i+1), ['Ctrl-Alt-Shift-' + (i+1)]])),
     'ssh-recent': ['Ctrl-Alt-U'], 'ssh-next-task': ['Ctrl-Alt-N'],
     'ssh-capture': ['Ctrl-Alt-H'], 'ssh-journal': ['Ctrl-Alt-Y'], 'ssh-hosts': ['Ctrl-Alt-G'],
     'ssh-jump': ['Ctrl-P'], 'ssh-tmux-tree': ['Ctrl-Alt-P'], 'ssh-tasks': ['Ctrl-Alt-J'],

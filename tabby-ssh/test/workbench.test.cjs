@@ -15,14 +15,15 @@ function load (file, deps = {}) {
 }
 const { DraftBook } = load('session/drafts')
 const ops = load('session/workbench')
-const { fileRef, resolveFileRef, pathLinks } = load('session/pathLinks', { path })
+const projects = load('session/projects')
+const { fileRef, resolveFileRef, pathLinks, logReference } = load('session/pathLinks', { path })
 const angular = { Component: () => () => {}, Injectable: () => () => {}, ViewChild: () => () => {} }
 const { SSHComposerComponent } = load('components/sshComposer.component', {
     '@angular/core': angular, crypto: require('node:crypto'), '../session/workbench': ops, '../session/filePreview': {},
 })
 const { WorkbenchComponent } = load('components/workbench.component', {
     '@angular/core': angular, 'tabby-core': { ToolbarButtonProvider: class {}, SplitTabComponent: class {} },
-    './sshTab.component': {}, '../session/workbench': ops, './projects.component': {}, './dualFiles.component': {}, './hostOverview.component': {},
+    '../session/projects': projects, './sshTab.component': {}, '../session/workbench': ops, './projects.component': {}, './dualFiles.component': {}, './hostOverview.component': {},
 })
 
 test('journal targets only the opening session, requires explicit memo confirmation and never runs commands', async () => {
@@ -181,7 +182,7 @@ test('recent order crosses hosts; task navigation only acknowledges the selected
 
 test('two-pane scheduler yields capacity only at safe boundaries, then requeues fairly', async () => {
     const { enqueue, DualFilesComponent } = load('components/dualFiles.component', {
-        '../session/directoryDiff': {}, '@angular/core': angular, path, './sshTab.component': {}, 'tabby-core': {}, '../session/tabTransfer': {},
+        '../session/projects': projects, '../session/directoryDiff': {}, '@angular/core': angular, path, './sshTab.component': {}, 'tabby-core': {}, '../session/tabTransfer': {},
     })
     const ui = new DualFilesComponent()
     ui.setLimits(2,1)
@@ -350,6 +351,102 @@ test('search combines host, pane and path, tasks show quiet not success and stal
     await assert.rejects(ui.request(s, 'jump', p.id), /连接/)
 })
 
+test('merge keeps independent edits, deletions, EOF and unresolved overlaps distinct', () => {
+    const key = 'diff/lib/diff/line.js'
+    const {mergeText, resolveMerge} = load('session/mergeText', {[key]:require(key)})
+    const merge = (...a) => resolveMerge(mergeText(...a))
+    assert.equal(merge('a\nb\nc\n','A\nb\nc\n','a\nb\nC'),'A\nb\nC')
+    assert.equal(merge('a\nb\n','b\n','a\nb\nc\n'),'b\nc\n')
+    assert.equal(merge('a','x','x'),'x')
+    assert.equal(merge('a\nb\nc','new\na\nb\nc','a\nB\nc'),'new\na\nB\nc')
+    const m = mergeText('one\n2\n3\n','x\n2\nX\n','y\n2\nY\n')
+    assert.equal(m.conflicts.length,2)
+    assert.throws(()=>resolveMerge(m),/冲突/)
+    m.conflicts[0].choice = 'remote'
+    m.conflicts[1].choice = 'local'
+    assert.equal(resolveMerge(m),'y\n2\nX\n')
+    const samePoint = mergeText('a\n','x\na\n','y\na\n')
+    samePoint.conflicts[0].choice = 'base'
+    assert.equal(resolveMerge(samePoint),'a\n')
+})
+test('logs recognize line references but do not follow URLs or unnumbered text', () => {
+    assert.deepEqual(logReference('at app (src/x.ts:12:4)'),{path:'src/x.ts',line:12})
+    assert.deepEqual(logReference('  File "/srv/a b.py", line 7, in test'),{path:'/srv/a b.py',line:7})
+    for (const text of ['https://test.invalid/app.ts:3','no line app.py','src/x.ts:0','$(rm).js:3','file:///a.py:5']) {
+        assert.equal(logReference(text),null,text)
+    }
+})
+
+test('favorites refresh only the bound login, never jump to a reused index, and project search scopes documents', async () => {
+    const p = {id:'45:$1:@2:%5:6',session:'work',index:'11.0',window:'job',command:'codex',path:'/x',active:false}
+    let listed = 0, current = [p]
+    const ssh = {open:true,authUsername:'me',serverFingerprint:'fp',panelSnapshot:async()=>{listed++;return {panes:current,path:'/x'}}}
+    const tab = {profile:{id:'p',options:{host:'server',user:'me',password:'private'}},session:{open:true,shell:{}},
+        sshSession:ssh,tmuxSocketPath:'',tmuxExecutablePath:'',watches:new Map(),filePanel:{documents:[{file:{fullPath:'/open.md'}}]}}
+    const s = {tab,ssh,session:tab.session,socket:'',exe:'',panes:[p],title:'host'}
+    const cfg = {store:{ssh:{paneSlots:[]},profiles:[]},save:async()=>{}}
+    const ui = new WorkbenchComponent({}, {tabs:[tab]},cfg,{},{},{})
+    ui.sources=[s]; ui.view='tree'; ui.slotVersion='[]'; ui.stopCycling=()=>{}
+    ui.rebuild()
+    await ui.storeSlot(ui.rows[0])
+    assert.equal(ui.slots.length,1)
+    assert(!JSON.stringify(ui.slots).includes('private'))
+    ssh.authUsername='other'
+    await ui.jumpSlot()
+    assert.equal(listed,0)
+    ssh.authUsername='me'
+    current=[{...p,id:'45:$1:@2:%5:99'}]
+    await ui.jumpSlot()
+    assert.equal(listed,1)
+    assert(!ui.pending)
+    current=[p]
+    await ui.jumpSlot()
+    assert.equal(ui.pending.action,'jump')
+    ui.pending=undefined
+    ui.view='project'
+    ui.project={memos:['compile'],entries:[{profile:'p',endpoint:projects.endpoint(tab.profile.options),user:'me',fingerprint:'fp',docs:[{path:'/saved.md'}]}]}
+    ui.query='host md'; ui.rebuild()
+    assert.deepEqual(ui.rows.map(r=>r.doc),['/saved.md','/open.md'])
+    ui.query='compile'; ui.rebuild()
+    assert.equal(ui.rows[0].memo,'compile')
+    ssh.serverFingerprint='other'
+    ui.rebuild()
+    assert.equal(ui.rows.length,0)
+})
+
+test('sync plans require both hosts, stage directories atomically and compare without writing', async () => {
+    class SSH {}
+    const cfg = {store:{ssh:{syncPlans:[]}},save:async()=>{}}
+    let fail=false, scans=0
+    const app={tabs:['a','b'].map(host=>Object.assign(new SSH(),{profile:{id:host,options:{host,password:'private'}},
+        sftpPath:'/'+host,session:{open:true},sshSession:{open:true,serverFingerprint:host,authUsername:'me',openSFTP:async()=>({
+            readdir:async()=>{if(fail && host==='b')throw Error('cannot read');return []},
+        })}}))}
+    const {DualFilesComponent} = load('components/dualFiles.component',{
+        '../session/projects':projects,'../session/directoryDiff':{defaultExclusions:'.git',compareTrees:async()=>{scans++;return []}},
+        '@angular/core':angular,path,'./sshTab.component':{SSHTabComponent:SSH},'tabby-core':{SplitTabComponent:class{}},'../session/tabTransfer':{},
+    })
+    const ui = new DualFilesComponent({},app,{}, {disable(){},enable(){}},cfg)
+    ui.ngOnInit(); await new Promise(resolve=>setImmediate(resolve))
+    ui.planName='daily'; await ui.savePlan()
+    assert.equal(ui.plans.length,1)
+    assert(!JSON.stringify(ui.plans).includes('private'))
+    assert.throws(()=>projects.checkedPlans([...ui.plans,...ui.plans]))
+    await ui.load(ui.sides[0],'/other')
+    fail=true;await ui.loadPlan()
+    assert.equal(ui.sides[0].path,'/other')
+    assert.equal(scans,0)
+    fail=false;await ui.loadPlan()
+    assert.equal(ui.sides[0].path,'/a')
+    assert.equal(scans,1)
+    app.tabs[1].sshSession.authUsername='other'
+    await ui.loadPlan()
+    assert.equal(scans,1)
+    await ui.savePlan(true)
+    assert.equal(ui.plans.length,0)
+    ui.ngOnDestroy()
+})
+
 test('split geometry validates a bounded tree with each terminal exactly once', () => {
     const {checkedGeometry} = load('session/projects')
     const pair = {orientation:'v',children:[0,1],ratios:[.3,.7]}
@@ -396,7 +493,7 @@ test('two-pane copy binds both live sessions and never writes after cancellation
     let writes = 0, confirms = 0, response = 0, replace = false
     const file = { fullPath: '/docs/a.md', name: 'a.md', isRegular: true, isDirectory: false, modified: new Date(), size: 4 }
     const { DualFilesComponent } = load('components/dualFiles.component', {
-        '../session/directoryDiff': {}, '@angular/core': angular, path, './sshTab.component': { SSHTabComponent: SSH },
+        '../session/projects': projects, '../session/directoryDiff': {}, '@angular/core': angular, path, './sshTab.component': { SSHTabComponent: SSH },
         'tabby-core': { SplitTabComponent: class {}, FileTransfer: { during: async (task, name, fn) => fn() } },
         '../session/tabTransfer': { TabFileTransfer: class { isCancelled () { return false } enablePause () {} setStatus () {} async run (a,b,path) { assert.equal(path, '/out/a.md'); writes++ } } },
     })

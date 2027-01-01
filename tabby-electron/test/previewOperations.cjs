@@ -59,6 +59,55 @@ test('preflight tracks finalization, cancellation cleanup, and completed tasks',
     assert.deepEqual(platform.pendingTransferNames(), [])
 })
 
+test('transfer history records outcomes only after finalization, bounds entries and stores no retry handles', async () => {
+    const { PlatformService, FileTransfer } = load('tabby-core/src/api/platform.ts', { rxjs:require('rxjs') })
+    const platform = new PlatformService()
+    class Job extends FileTransfer {
+        getName () { return '/secret/folder/report.txt' }
+        getSize () { return 1 }
+        close () {}
+    }
+    const t = new Job()
+    platform.registerFileTransfer(t)
+    await FileTransfer.during(t,'paused',async()=>{})
+    assert.equal(FileTransfer.history.length,0)
+    await assert.rejects(FileTransfer.during(t,'rename',async()=>{t.increaseProgress(1);throw Error('private failure')}))
+    assert.equal(FileTransfer.history[0].status,'失败')
+    await FileTransfer.during(t,'resume',async()=>{})
+    assert.equal(FileTransfer.history[0].status,'完成')
+    const cancelled = new Job()
+    platform.registerFileTransfer(cancelled)
+    await FileTransfer.during(cancelled,'cancel',async()=>cancelled.cancel())
+    assert.equal(FileTransfer.history[0].status,'取消')
+    assert.equal(FileTransfer.history.length,3)
+    assert(!JSON.stringify(FileTransfer.history).includes('secret'))
+    for (let n=0;n<105;n++) { const job=new Job(); platform.registerFileTransfer(job); job.fail() }
+    assert.equal(FileTransfer.history.length,100)
+    assert.equal(FileTransfer.history[0].name,'report.txt')
+    assert.equal(FileTransfer.history[0].status,'失败')
+})
+
+test('batch retry excludes paused, removed and already retried jobs and limits concurrent resumes', async () => {
+    const decorator=()=>()=>{}
+    const { TransfersMenuComponent } = load('tabby-core/src/components/transfersMenu.component.ts', {
+        '@angular/core':{ Component:decorator,Input:decorator,Output:decorator,HostBinding:decorator,EventEmitter:class{} },
+    })
+    let concurrent=0,peak=0
+    const hits=[]
+    const jobs=Array.from({length:8},(_,i)=>({getName:()=>String(i),attemptNumber:1,canRetry:()=>i!==0,retry:async()=>{
+        peak=Math.max(peak,++concurrent);hits.push(i);await new Promise(resolve=>setImmediate(resolve));concurrent--
+    }}))
+    const menu=new TransfersMenuComponent({}, {showMessageBox:async()=>{
+        jobs[1].attemptNumber++
+        menu.transfers=jobs.slice(1).filter(t=>t!==jobs[2])
+        return {response:1}
+    }},{})
+    menu.transfers=jobs
+    await menu.retryFailed()
+    assert.deepEqual(hits,[3,4,5,6,7])
+    assert.equal(peak,2)
+})
+
 test('upload receipts are local, encrypted, survive restart and do not modify archives', async () => {
     require.extensions['.ts'] = (mod, filename) => mod._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
         compilerOptions: { target: ts.ScriptTarget.ES2021, module: ts.ModuleKind.CommonJS },

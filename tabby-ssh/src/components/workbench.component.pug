@@ -7,10 +7,21 @@
         button.btn.btn-sm(type='button', [class.btn-primary]='view === "recent"', (click)='mode("recent")', [disabled]='busy') 最近访问
         button.btn.btn-sm(type='button', [class.btn-primary]='view === "tree"', (click)='mode("tree")', [disabled]='busy') tmux 管理
         button.btn.btn-sm(type='button', [class.btn-primary]='view === "tasks"', (click)='mode("tasks")', [disabled]='busy') AI 任务
+        button.btn.btn-sm(type='button', [class.btn-primary]='view === "project"', (click)='mode("project")', [disabled]='busy') 项目搜索
         button.btn.btn-sm.btn-secondary(type='button', (click)='modal.close("ssh-projects")', [disabled]='busy') 项目分组
         button.btn.btn-sm.btn-secondary(type='button', (click)='modal.close("ssh-dual")', [disabled]='busy') 双栏文件
         button.btn.btn-sm.btn-secondary(type='button', (click)='modal.close("ssh-hosts")', [disabled]='busy') 主机概览
         button.btn.btn-sm.btn-secondary.ms-auto(type='button', (click)='queryRemote = true; refresh()', [disabled]='loading || busy || !!pending') {{loading ? "读取中…" : queryRemote ? "刷新" : "本次加载 tmux"}}
+    .d-flex.gap-2.align-items-center.flex-wrap.mb-2(*ngIf='view === "tree" && !pending')
+        select.form-select.form-select-sm.w-auto(aria-label='选择收藏位', [(ngModel)]='slot', [disabled]='busy')
+            option(*ngFor='let n of [1,2,3,4,5,6,7,8,9]', [ngValue]='n') 收藏 {{n}}
+        small.text-break {{favorite?.label || "选择窗格旁的收藏按钮绑定"}}
+        button.btn.btn-sm.btn-secondary(*ngIf='favorite', [disabled]='loading || busy', (click)='jumpSlot()') 定位
+        button.btn.btn-sm.btn-link(*ngIf='favorite', [disabled]='loading || busy', (click)='storeSlot()') 清空
+    .d-flex.gap-2.align-items-center.mb-2(*ngIf='view === "project" && !pending')
+        select.form-select.form-select-sm.w-auto(*ngIf='projects.length', aria-label='选择搜索项目', [ngModel]='project', (ngModelChange)='selectProject($event)', [disabled]='loading || busy')
+            option(*ngFor='let p of projects', [ngValue]='p') {{p.name}}
+        small {{projects.length ? "匹配成员、窗格、文档路径和备忘录标题，不检索文件内容。" : "请先到项目分组保存一个项目。"}}
     input.form-control.mb-2(ngbAutofocus, aria-label='搜索 SSH 和 tmux', placeholder='服务器、会话、窗口编号、进程或目录 · ↑ ↓ 选择，Enter 跳转', [(ngModel)]='query', (ngModelChange)='rebuild(true)', (keydown)='navigate($event)', [disabled]='busy || !!pending')
     small.d-block.mb-2(*ngIf='view === "recent"') 最近访问优先，其余按连接排列。按住 Ctrl+Alt 连按 U 轮换，松开选择；切换远端窗格仍需确认。
     label.d-block.mb-2(*ngIf='view === "tasks"')
@@ -51,6 +62,7 @@
                     small(*ngIf='view === "tree" && row.pane?.title') {{row.pane?.title}}
                 ng-container(*ngIf='row.source as s')
                     .tools(*ngIf='row.pane as p')
+                        button(*ngIf='view === "tree"', type='button', [disabled]='busy || loading || s.cached', (click)='storeSlot(row)') {{favorite ? "替换" : "收藏"}} {{slot}}
                         button(type='button', (click)='modal.close({reader:s.tab, session:s.session, pane:p.id})') 阅读历史
                         small(*ngIf='view === "tasks"') {{status(p)}}
                         ng-container(*ngIf='view === "tree" && !s.tab.readOnly')

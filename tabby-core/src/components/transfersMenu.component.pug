@@ -4,6 +4,22 @@
         i.fas.fa-thumbtack.me-1(aria-hidden='true')
         span {{pinned ? '取消固定' : '固定面板'}}
     button.btn.btn-link(type='button', *ngIf='transfers.length', title='清除传输列表', aria-label='清除传输列表', (click)='removeAll(); $event.stopPropagation()') !{require('../icons/times.svg')}
+.px-3.pb-1((click)='$event.stopPropagation()')
+    button.btn.btn-sm.btn-link(type='button', (click)='historyOpen = !historyOpen') {{historyOpen ? "收起历史" : "本窗口历史"}}
+    button.btn.btn-sm.btn-secondary(type='button', *ngIf='retryable.length', [disabled]='retrying', (click)='retryFailed()') 重试失败项 ({{retryable.length}})
+    small.d-block.text-break {{retryMessage}}
+    .history(*ngIf='historyOpen')
+        .d-flex.gap-1
+            input.form-control.form-control-sm(aria-label='查找传输历史', placeholder='按文件名筛选', [(ngModel)]='filter')
+            select.form-select.form-select-sm.w-auto(aria-label='传输状态', [(ngModel)]='state')
+                option(value='') 全部
+                option(*ngFor='let s of ["完成","失败","取消"]', [value]='s') {{s}}
+            button.btn.btn-sm.btn-link(type='button', (click)='clearHistory()') 清空历史
+        small.d-block 最近 100 次 · 仅本窗口，不写入磁盘
+        .py-1.text-break(*ngFor='let r of history')
+            div {{r.status}} · {{r.name}}
+            small {{r.time | date:"HH:mm:ss"}} · {{r.bytes | filesize}} · {{r.duration / 1000 | number:"1.1-1"}} 秒
+        small(*ngIf='!history.length') 暂无匹配记录
 .text-muted.px-3.pb-2(*ngIf='!transfers.length') 暂无传输
 .transfer(*ngFor='let transfer of transfers', (dblclick)='showTransfer(transfer)')
     .icon(*ngIf='isDownload(transfer)') !{require('../icons/download.svg')}

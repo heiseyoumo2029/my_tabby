@@ -79,6 +79,7 @@ async function main () {
                 await t.run()
                 assert.ok(!t.isComplete() && !fs.existsSync(target))
                 assert.equal(t.getCompletedBytes(), peer.BLOCK, errors.join("; "))
+                assert.equal(t.canRetry(), interrupt === 'disconnect')
                 if (lost) { await lost; ssh = await connect() }
                 if (interrupt === 'restart') {
                     const record = sealRecord(store,'endpoint',JSON.stringify(t.checkpoint()))
@@ -98,7 +99,8 @@ async function main () {
                     if (msg.op === 'read' || msg.op === 'write') { offsets.push(msg.offset) }
                     return request.call(this, msg, ...rest)
                 }
-                try { await t.run() } finally { peer.TransferPeer.prototype.request = request }
+                try { if (interrupt === 'disconnect') { await t.retry() } else { await t.run() } } finally { peer.TransferPeer.prototype.request = request }
+                assert.equal(t.canRetry(), false)
                 assert.ok(t.isComplete(), errors.join('; '))
                 assert.deepEqual(offsets, [peer.BLOCK, 2 * peer.BLOCK])
                 assert.deepEqual(fs.readFileSync(target), bytes)

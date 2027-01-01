@@ -4,7 +4,7 @@ import { RemoteEditorComponent } from './remoteEditor.component'
 import { LogReaderComponent } from './logReader.component'
 import { posix as path } from 'path'
 import { Component, Input, Output, EventEmitter, Inject, Optional, ElementRef, HostListener } from '@angular/core'
-import { ConfigService, FileUpload, FileDownload, DirectoryUpload, DirectoryDownload, MenuItemOptions, NotificationsService, PlatformService, TranslateService } from 'tabby-core'
+import { ConfigService, FileTransfer, FileUpload, FileDownload, DirectoryUpload, DirectoryDownload, MenuItemOptions, NotificationsService, PlatformService, TranslateService } from 'tabby-core'
 import { SFTPSession, SFTPFile } from '../session/sftp'
 import type { WorkspaceLayout } from './workspaceDivider.component'
 import { previewType, relativeDocument } from '../session/filePreview'
@@ -647,12 +647,14 @@ export class SFTPPanelComponent {
             }
 
             try {
-                const total = await this.calculateFolderSizeAndUpdate(folder, transfer)
-                transfer.setTotalSize(total)
-                await this.downloadFolderRecursive(folder, transfer, '')
-                if (transfer.isCancelled()) { throw new Error('Download cancelled') }
-                transfer.setStatus('')
-                transfer.setCompleted(true)
+                await FileTransfer.during(transfer, folder.name, async () => {
+                    const total = await this.calculateFolderSizeAndUpdate(folder, transfer)
+                    transfer.setTotalSize(total)
+                    await this.downloadFolderRecursive(folder, transfer, '')
+                    if (transfer.isCancelled()) { throw new Error('Download cancelled') }
+                    transfer.setStatus('')
+                    transfer.setCompleted(true)
+                })
             } catch (error) {
                 transfer.cancel()
                 throw error

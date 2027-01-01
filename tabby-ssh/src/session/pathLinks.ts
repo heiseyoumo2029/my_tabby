@@ -20,6 +20,19 @@ export function resolveFileRef (ref: FileRef, cwd: string|null): string {
     return posix.resolve(cwd || '/', ref.path)
 }
 
+// Only explicit line-number references; never open arbitrary URLs or execute log text.
+export function logReference (text: string): FileRef|null {
+    const s = text.slice(0,4096).replace(/[a-z][\w+.-]*:\/\/\S+/gi,' ')
+    if (s.includes('$(') || s.includes('`')) { return null }
+    const py = /\bFile "([^"]{1,1024})", line ([1-9]\d{0,6})\b/.exec(s)
+    if (py) { return fileRef(py[1] + ':' + py[2]) }
+    for (const token of s.split(/[\s()[\]"'<>，。]+/)) {
+        const ref = fileRef(token.replace(/[:,;.]$/,''))
+        if (ref?.line) { return ref }
+    }
+    return null
+}
+
 // Use xterm's actual cells: JS string offsets are not terminal columns after CJK or emoji.
 export function pathLinks (row: { length: number, getCell (x: number): { getChars (): string, getWidth (): number }|undefined }) {
     let text = ''

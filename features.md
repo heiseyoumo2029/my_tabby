@@ -10,6 +10,11 @@
 
 ## Current Capabilities
 
+### 效率升级 IV（in progress：远端验收）
+- tmux 九个收藏位与项目内搜索，核验原主机、账号、指纹和窗格标识；项目文档只读打开，备忘录只追加到草稿。
+- 双栏具名同步方案、日志跳到代码行、基于 jsdiff 的三方合并。远端变化时先复核，不直接写入。传输面板保留窗口内最近 100 次结果，批量重试仅针对仍然有效的失败项。
+- 验证：两个 tmux 版本的 SSH 集成、传输状态、冲突和连接变化、Windows 真实成品交互。发布后另从 Release 下载 x64 ZIP 核对 SHA-256 并启动验收。详见[使用说明](docs/ssh-workbench.zh-CN.md)。
+
 ### 效率升级 II / III（implemented：预览分支）
 - [使用说明](docs/ssh-workbench.zh-CN.md) · [远端验收](https://github.com/heiseyoumo2029/my_tabby/actions/runs/53099120980)：tmux 3.0a / 3.4、真实 SSH 文件读写与采样、Chromium、加密备份、Windows x64 成品启动交互和 ARM64 打包。ARM64 真机、不同显卡及不同系统安全存储后端仍需实机验收。
 - 双栏多选、递归增量比较与备份替换；CodeMirror 编辑、Markdown 预览、差异确认与日志分页；本机双向传输可显式另存加密断点。重点验证 SSH 重连、内容变化、权限及旧文件保护。

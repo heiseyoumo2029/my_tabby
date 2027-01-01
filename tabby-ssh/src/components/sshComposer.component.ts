@@ -86,6 +86,7 @@ export class SSHComposerComponent implements OnDestroy {
     preview = false
     composing = false
     busy = false
+    initialMemo = ''
     memos: { title: string, value: string }[] = []
     project: ({ title: string, value: string }|undefined)[] = []
     page?: DraftSet
@@ -134,6 +135,15 @@ export class SSHComposerComponent implements OnDestroy {
         try {
             this.page = tab.drafts.page(JSON.stringify([this.scope, key]))
             this.text = this.page.slots[this.page.active]
+            if (this.initialMemo) {
+                const matches = this.memos.filter(m => m.title === this.initialMemo)
+                if (matches.length === 1 && typeof matches[0].value === 'string') {
+                    const next = [this.text, matches[0].value].filter(Boolean).join('\n')
+                    if (next.length > 65536) { this.error = '超出草稿长度，未插入' }
+                    else { this.text = next }
+                }
+                else { this.error = '备忘录已删除或重名，未插入' }
+            }
         } catch (e) { this.error = e.message; this.identity = '' }
     }
 

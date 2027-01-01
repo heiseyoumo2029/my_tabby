@@ -104,6 +104,7 @@ module.exports = async function checkWorkbench () {
         click(root, 'tmux 管理')
         await flush()
         check(root.querySelectorAll('.group').length === 2, 'Missing session/window hierarchy')
+        check(root.querySelector('[aria-label="选择收藏位"]')?.options.length === 9, 'Missing tmux favorite slots')
         click(root, '关闭窗口')
         await flush()
         check(ui.pending?.action === 'kill-window' && root.querySelector('.decision'), 'Closing a window must require confirmation')
@@ -143,6 +144,18 @@ module.exports = async function checkWorkbench () {
         check(root.querySelector('textarea').selectionEnd === 2, 'Pane search failed')
     } finally { reader.close() }
     await flush()
+    const logs = open('ssh-log-reader',{path:'/logs/a.log',live:()=>false})
+    try {
+        await flush()
+        const ui = logs.componentInstance
+        ui.data = window.nodeRequire('buffer').Buffer.from('at handler (src/app.ts:12:4)\n<svg onload=x>\nhttps://example.invalid/demo.ts:85')
+        ui.render()
+        await flush()
+        const log = document.querySelector('ssh-log-reader .log')
+        check(log.querySelectorAll('button').length === 1 && log.querySelector('button').textContent.includes('src/app.ts:12') &&
+            !log.querySelector('svg') && ui.base === '/logs','Unsafe or missing log source link')
+    } finally { logs.close() }
+    await flush()
     const remote = open('ssh-remote-editor', { path: '/docs/demo.md', live: () => false })
     try {
         await flush()
@@ -157,6 +170,21 @@ module.exports = async function checkWorkbench () {
         click(root, '保存前比较')
         await flush()
         check(root.querySelector('.comparison .added') && root.querySelector('.comparison .removed'), 'Missing save diff: ' + JSON.stringify({error:ui.error, message:ui.message, changes:ui.diff, dom:root.querySelector('.comparison')?.outerHTML}).slice(0,1000))
+        const conflict = {line:1,base:'old',local:'# Demo',remote:'remote'}
+        ui.live = () => true
+        ui.merge = {plan:{pieces:[conflict],conflicts:[conflict]},local:'# Demo',
+            remote:{...ui.current,text:'remote',original:'remote',digest:'new',token:'new'}}
+        await flush()
+        click(root, '合入编辑区')
+        check(ui.error.includes('冲突') && ui.current.original === 'old','Unresolved merge was accepted')
+        click(root, '采用本地')
+        click(root, '合入编辑区')
+        await flush()
+        check(!ui.merge && !ui.diff && ui.current.text === '# Demo' && ui.current.original === 'remote' && ui.current.token === 'new',
+            'Merge did not update the comparison baseline')
+        click(root, '保存前比较')
+        await flush()
+        check(root.querySelector('.comparison .removed')?.textContent.includes('remote'), 'Missing post-merge save review')
     } finally { remote.close() }
     await flush()
     const editor = open('ssh-composer', { tab })

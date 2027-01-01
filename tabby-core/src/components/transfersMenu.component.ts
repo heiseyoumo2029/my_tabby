@@ -24,6 +24,43 @@ export class TransfersMenuComponent {
         private translate: TranslateService,
     ) { }
 
+    historyOpen = false
+    filter = ''
+    state = ''
+    retrying = false
+    retryMessage = ''
+    get history () {
+        const q = this.filter.trim().toLowerCase()
+        return FileTransfer.history.filter(r => (!this.state || this.state === r.status) && r.name.toLowerCase().includes(q))
+    }
+    clearHistory (): void { FileTransfer.history.length = 0 }
+    get retryable (): FileTransfer[] { return this.transfers.filter(t => t.canRetry?.()) }
+
+    async retryFailed (): Promise<void> {
+        if (this.retrying) { return }
+        const jobs = this.retryable.map(t => ({t,attempt:t.attemptNumber}))
+        if (!jobs.length) { return }
+        this.retrying = true
+        this.retryMessage = ''
+        try {
+            const answer = await this.platform.showMessageBox({ type:'warning', message:'重试 ' + jobs.length + ' 个失败任务？',
+                detail:jobs.slice(0,12).map(j => j.t.getName()).join('\n').slice(0,800) +
+                    '\n仅重试仍在列表、支持重试的失败任务。已暂停或取消的任务不会启动。',
+                buttons:['取消','重试'], defaultId:0,cancelId:0 })
+            if (answer.response !== 1) { return }
+            let skipped = 0
+            const worker = async () => {
+                while (jobs.length) {
+                    const {t,attempt} = jobs.shift()!
+                    if (!this.transfers.includes(t) || t.attemptNumber !== attempt || !t.canRetry()) { skipped++; continue }
+                    try { await t.retry() } catch { skipped++ }
+                }
+            }
+            await Promise.all([worker(),worker()])
+            this.retryMessage = '已处理重试请求，跳过 ' + skipped + ' 项；结果请查看传输列表。'
+        } catch (e) { this.retryMessage = e.message } finally { this.retrying = false }
+    }
+
     isDownload (transfer: FileTransfer): boolean {
         return transfer.isDownload()
     }

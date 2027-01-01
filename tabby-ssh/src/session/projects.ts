@@ -86,6 +86,46 @@ export function projectEntry (e: ProjectEntry): ProjectEntry {
     }
 }
 
+// Store exact comparison keys only. Never interpret configuration as a command,
+// a connection to open, or a tmux socket/executable to use.
+export function connectionKey (tab: { profile: { id?: string, options: { host: string, port?: number } },
+    sshSession?: { authUsername: string|null, serverFingerprint: string }|null }): string {
+    const { profile, sshSession } = tab
+    const { host, port } = profile.options
+    if (!host || !sshSession?.authUsername || !sshSession.serverFingerprint) { return '' }
+    return JSON.stringify([profile.id || '',host,port || 22,sshSession.authUsername,sshSession.serverFingerprint])
+}
+
+export interface PaneSlot { n: number, target: string, pane: string, label: string }
+export interface SyncPlan { name: string, sides: { target: string, path: string }[], exclusions: string, verify: boolean }
+
+export function checkedSlots (raw: unknown): PaneSlot[] {
+    const seen = new Set<number>()
+    if (!Array.isArray(raw) || raw.length > 9) { throw new Error('收藏配置无效') }
+    return raw.map(s => {
+        if (!Number.isInteger(s?.n) || s.n < 1 || s.n > 9 || seen.has(s.n) ||
+            !clean(s.target,4096) || !s.target || !clean(s.label,160) || !clean(s.pane) ||
+            !/^\d+:\$\d+:@\d+:%\d+:\d+$/.test(s.pane)) { throw new Error('收藏配置无效') }
+        seen.add(s.n)
+        return { n:s.n, target:s.target, pane:s.pane, label:s.label }
+    })
+}
+
+export function checkedPlans (raw: unknown): SyncPlan[] {
+    const seen = new Set<string>()
+    if (!Array.isArray(raw) || raw.length > 30) { throw new Error('最多保存 30 个方案') }
+    return raw.map(p => {
+        if (!clean(p?.name,60) || !p.name.trim() || seen.has(p.name) || !clean(p.exclusions,1024) ||
+            !Array.isArray(p.sides) || p.sides.length !== 2 || typeof p.verify !== 'boolean') { throw new Error('同步方案无效或重名') }
+        seen.add(p.name)
+        return { name:p.name, exclusions:p.exclusions, verify:p.verify, sides:p.sides.map(s => {
+            if (!clean(s?.target,2048) || !s.target || !absolute(s.path) ||
+                s.path.split('/').some(part => part === '..' || part === '.')) { throw new Error('方案主机或目录无效') }
+            return { target:s.target, path:s.path }
+        }) }
+    })
+}
+
 export function checkedProjects (raw: unknown): Project[] {
     if (!Array.isArray(raw) || raw.length > 50) { throw new Error('最多保存 50 个项目') }
     return raw.map(p => {

@@ -25,12 +25,55 @@ export interface MessageBoxResult {
     response: number
 }
 
+export interface TransferRecord {
+    name: string
+    status: '完成'|'失败'|'取消'
+    time: number
+    duration: number
+    bytes: number
+}
+
 export abstract class FileTransfer {
+    // Renderer-local metadata only: no transfer object, path, credentials or retry closure.
+    static readonly history: TransferRecord[] = []
+    private tracked = false
+    private startedAt = Date.now()
+    private outcome?: TransferRecord['status']
+    attemptNumber = 0
+
+    track (): void { this.tracked = true }
+    private record (status: TransferRecord['status']): void {
+        if (!this.tracked || this.outcome) { return }
+        this.outcome = status
+        const time = Date.now()
+        FileTransfer.history.unshift({ name:this.getName().split(/[\\/]/).pop()!.slice(0,256), status, time,
+            duration:Math.max(0,time-this.startedAt), bytes:this.getCompletedBytes() })
+        if (FileTransfer.history.length > 100) { FileTransfer.history.length = 100 }
+    }
+
+    canRetry (): boolean { return false }
+    async retry (): Promise<void> { }
+    fail (): void { this.record('失败'); this.cancel() }
+
     // Count operations, not bytes: an upload at 100% may still be finalizing a remote rename.
     private static inFlight = new Map<object, string>()
     static async during<T> (item: object, name: string, operation: () => Promise<T>): Promise<T> {
         FileTransfer.inFlight.set(item, name)
-        try { return await operation() } finally { FileTransfer.inFlight.delete(item) }
+        const transfer = item instanceof FileTransfer ? item : undefined
+        if (transfer) {
+            transfer.startedAt = Date.now()
+            transfer.attemptNumber++
+            transfer.outcome = undefined
+        }
+        try {
+            const result = await operation()
+            // Resumable transfers can return successfully at a pause boundary.
+            if (transfer?.isComplete() && !transfer.isCancelled()) { transfer.record('完成') }
+            return result
+        } catch (e) {
+            transfer?.record('失败')
+            throw e
+        } finally { FileTransfer.inFlight.delete(item) }
     }
 
     static activeOperations (): Map<object, string> { return new Map(FileTransfer.inFlight) }
@@ -75,6 +118,7 @@ export abstract class FileTransfer {
     }
 
     cancel (): void {
+        this.record('取消')
         this.cancelled = true
         this.close()
     }
@@ -205,6 +249,7 @@ export abstract class PlatformService {
     /** Register a transfer created by a plugin with the shared transfers UI. */
     registerFileTransfer (transfer: FileTransfer): void {
         if (++this.registrations % 128 === 0) { this.pendingTransferNames() }
+        if (transfer instanceof FileTransfer) { transfer.track() }
         this.pending.add(transfer)
         this.fileTransferStarted.next(transfer)
     }

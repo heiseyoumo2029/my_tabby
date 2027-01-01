@@ -1,5 +1,8 @@
 import { Component, ElementRef, ViewChild } from '@angular/core'
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
+import { FileRef, logReference, resolveFileRef } from '../session/pathLinks'
+import { posix } from 'path'
+import { RemoteEditorComponent } from './remoteEditor.component'
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { HotkeysService, PlatformService } from 'tabby-core'
 import type { AuthenticatedSSHClient } from 'russh'
 import { remoteFile } from '../session/remoteFiles'
@@ -23,9 +26,10 @@ import { remoteFile } from '../session/remoteFiles'
             </div>
             <input class="form-control mb-2" type="search" aria-label="过滤日志" placeholder="筛选已加载内容，多关键词用空格分隔，匹配任意一个"
                 maxlength="100" [(ngModel)]="filter" (ngModelChange)="render()">
+            <input class="form-control mb-2" aria-label="相对路径根目录" placeholder="相对路径根目录，默认日志所在目录" [(ngModel)]="base">
             <small role="status">{{message}} {{lines.length}} 行 · 滚轮上翻暂停跟随，到顶时读取上一段</small>
             <div #viewport class="log font-monospace" (wheel)="scroll($event)">
-                <div *ngFor="let line of lines" [class]="line.color">{{line.text}}</div>
+                <div *ngFor="let line of lines" [class]="line.color">{{line.text}}<button *ngIf="line.ref as ref" class="btn btn-sm btn-link" (click)="locate(ref)">编辑 {{ref.path}}:{{ref.line}}</button></div>
             </div>
         </div>`,
     styles: [`
@@ -46,15 +50,26 @@ export class LogReaderComponent {
     start = 0
     end = 0
     size = 0
-    lines: { text: string, color: string }[] = []
+    base = ''
+    lines: { text: string, color: string, ref: FileRef|null }[] = []
     private data = Buffer.alloc(0)
     private id = ''
     private mtime = ''
     private timer?: ReturnType<typeof setTimeout>
     private stopped = false
-    constructor (public modal: NgbActiveModal, private keys: HotkeysService, private platform: PlatformService) {}
+    constructor (public modal: NgbActiveModal, private keys: HotkeysService, private platform: PlatformService, private dialogs: NgbModal) {}
 
-    ngOnInit (): void { this.keys.disable(); void this.load('tail') }
+    locate (ref: FileRef): void {
+        if (!this.live() || this.stopped) { return }
+        this.watch = false
+        clearTimeout(this.timer)
+        try {
+            const path = resolveFileRef(ref, this.base || posix.dirname(this.path))
+            const editor = this.dialogs.open(RemoteEditorComponent, { size:'xl', backdrop:'static', keyboard:false })
+            Object.assign(editor.componentInstance, {path, initialLine:ref.line, ssh:this.ssh, live:() => !this.stopped && this.live()})
+        } catch (e) { this.message = e.message }
+    }
+    ngOnInit (): void { this.base = posix.dirname(this.path); this.keys.disable(); void this.load('tail') }
     ngOnDestroy (): void { this.stopped = true; this.keys.enable(); clearTimeout(this.timer) }
 
     async load (direction: 'older'|'newer'|'tail'|'poll'): Promise<void> {
@@ -126,7 +141,7 @@ export class LogReaderComponent {
         if (terms.length) { rows = rows.filter(row => terms.some(t => row.toLowerCase().includes(t))) }
         const shown = older ? rows.slice(0,3000) : rows.slice(-3000)
         if (shown.length < rows.length) { this.message = '当前仅展示 3000 行，可缩小筛选范围。' }
-        this.lines = shown.map(text => ({ text, color: /\b(error|fatal)\b/i.test(text) ? 'err' :
+        this.lines = shown.map(text => ({ text, ref:logReference(text), color: /\b(error|fatal)\b/i.test(text) ? 'err' :
             /\bwarn(ing)?\b/i.test(text) ? 'warn' : /\binfo\b/i.test(text) ? 'info' : '' }))
     }
     copy (): void {

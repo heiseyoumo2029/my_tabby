@@ -5,11 +5,13 @@ import { posix as path } from 'path'
 
 /** A bounded-memory transfer between two already authenticated SFTP sessions. */
 export class TabFileTransfer extends FileTransfer {
-    private action?: { label: string, run: () => void }
+    private action?: { label: string, run: () => void, retry?: boolean }
+    canRetry (): boolean { return !!this.action?.retry && !this.done }
+    async retry (): Promise<void> { if (this.canRetry()) { this.control() } }
     private resume?: () => void
     onQueueCancel?: () => void
     private pausable = false
-    setAction (label: string, run: () => void): void { this.action = { label, run } }
+    setAction (label: string, run: () => void, retry = false): void { this.action = { label, run, retry } }
     enablePause (): void { this.pausable = true; this.action = undefined }
     getControlLabel (): string {
         if (this.action) { return this.action.label }

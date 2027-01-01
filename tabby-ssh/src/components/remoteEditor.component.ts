@@ -3,6 +3,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
 import { HotkeysService, PlatformService } from 'tabby-core'
 import type { EditorView } from '@codemirror/view'
 import type { AuthenticatedSSHClient } from 'russh'
+import { mergeText, MergePlan, resolveMerge } from '../session/mergeText'
 import { editableText, remoteFile } from '../session/remoteFiles'
 import { renderMarkdown } from '../session/filePreview'
 import type { SFTPFile } from '../session/sftp'
@@ -28,6 +29,10 @@ interface Document {
         .editor-wrap { display:flex; gap:.6rem; }
         .editor-wrap > * { flex:1; min-width:0; max-height:53vh; overflow:auto; }
         .comparison { max-height:30vh; overflow:auto; white-space:pre-wrap; }
+        .merge { max-height:38vh; overflow:auto; }
+        :host ::ng-deep .compact .cm-editor, .editor-wrap.compact > * { height:26vh; }
+        .versions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.4rem; }
+        .versions pre { max-height:20vh; overflow:auto; white-space:pre-wrap; user-select:text; }
         .added { background:#38995840; } .removed { background:#ce555540; }
     `],
 })
@@ -46,6 +51,8 @@ export class RemoteEditorComponent {
     backup = true
     busy = false
     line = 1
+    initialLine = 1
+    merge?: { plan: MergePlan, remote: Document, local: string }
     diff?: { value: string, added?: boolean, removed?: boolean }[]
     private view?: EditorView
     private destroyed = false
@@ -74,7 +81,7 @@ export class RemoteEditorComponent {
                 const result = await remoteFile(this.ssh, { op: 'read', path })
                 if (this.destroyed || !this.live()) { return }
                 const decoded = editableText(result.data)
-                const read = { ...decoded, path, digest: result.digest, token: result.token, original: decoded.text, line: 1 }
+                const read = { ...decoded, path, digest: result.digest, token: result.token, original: decoded.text, line: doc?.line ?? (path === this.path ? this.initialLine : 1) }
                 if (doc) { Object.assign(doc, read) } else { doc = read; this.documents.push(read) }
             }
             this.mount(doc)
@@ -92,6 +99,7 @@ export class RemoteEditorComponent {
                             typescript: ext?.startsWith('ts'), jsx: ext?.endsWith('x'),
                         }) : []
         this.view?.destroy()
+        this.merge = undefined
         this.current = doc
         this.preview = false
         this.diff = undefined
@@ -100,6 +108,7 @@ export class RemoteEditorComponent {
                 if (update.selectionSet) { doc.line = update.state.doc.lineAt(update.state.selection.main.head).number }
                 if (update.docChanged) {
                     doc.text = update.state.doc.toString()
+                    this.merge = undefined
                     this.diff = undefined
                     this.message = ''
                     if (this.preview) {
@@ -123,7 +132,11 @@ export class RemoteEditorComponent {
 
     go (): void {
         if (!this.view || !Number.isInteger(this.line)) { return }
-        const line = this.view.state.doc.line(Math.min(this.view.state.doc.lines, Math.max(1,this.line)))
+        if (this.line < 1 || this.line > this.view.state.doc.lines) {
+            this.message = '目标行超出文件范围，当前共 ' + this.view.state.doc.lines + ' 行'
+            return
+        }
+        const line = this.view.state.doc.line(this.line)
         this.view.dispatch({ selection: { anchor: line.from }, scrollIntoView: true })
         this.view.focus()
     }
@@ -141,9 +154,41 @@ export class RemoteEditorComponent {
         return (await this.platform.showMessageBox({ type: 'warning', message, detail, buttons: ['取消','确认'], defaultId: 0, cancelId: 0 })).response === 1
     }
 
+    async compareRemote (): Promise<void> {
+        const doc = this.current
+        if (this.busy || !doc || !this.live()) { return }
+        const local = doc.text
+        this.busy = true
+        this.diff = this.merge = undefined
+        this.message = this.error = ''
+        try {
+            const result = await remoteFile(this.ssh, {op:'read',path:doc.path})
+            if (this.destroyed || !this.live() || this.current !== doc || local !== doc.text) { throw new Error('连接或内容已变化，请重新比较') }
+            const decoded = editableText(result.data)
+            if (doc.token === result.token && doc.digest === result.digest) { this.message = '远端版本未变'; return }
+            const remote = { ...doc, ...decoded, original:decoded.text, token:result.token, digest:result.digest }
+            this.merge = { plan:mergeText(doc.original,local,remote.text), remote, local }
+        } catch (e) { this.error = e.message } finally { this.busy = false }
+    }
+
+    applyMerge (): void {
+        const doc = this.current, merge = this.merge, view = this.view
+        if (!doc || !view || !merge || this.busy) { return }
+        try {
+            if (!this.live() || doc.text !== merge.local || doc.path !== merge.remote.path) { throw new Error('文件或连接已变化') }
+            const text = resolveMerge(merge.plan)
+            if (Buffer.byteLength(text) > 524288) { throw new Error('合并结果超过 512 KiB') }
+            view.dispatch({changes:{from:0,to:view.state.doc.length,insert:text}})
+            Object.assign(doc, merge.remote, {text})
+            this.merge = this.diff = undefined
+            this.error = ''
+            this.message = text === doc.original ? '与远端一致，无需再保存。' : '已合入编辑区，未写入远端。可撤销，检查后再保存。'
+        } catch (e) { this.error = e.message }
+    }
+
     async save (): Promise<void> {
         const doc = this.current
-        if (!doc || this.busy || doc.text === doc.original) { return }
+        if (!doc || this.busy || this.merge || doc.text === doc.original) { return }
         const text = doc.text
         this.error = this.message = ''
         this.busy = true
@@ -170,7 +215,11 @@ export class RemoteEditorComponent {
             this.diff = undefined
             this.message = result.backup ? '已保存，备份：' + result.backup : '已保存'
             if (doc.text !== text) { this.message += ' · 保存期间的新修改仍未保存' }
-        } catch (e) { this.error = e.message } finally { this.busy = false }
+        } catch (e) {
+            this.error = e.message
+            this.diff = undefined
+            if (/修改|冲突/.test(this.error)) { this.message = '本地修改仍在。点「三方合并」读取最新版本。' }
+        } finally { this.busy = false }
     }
 
     async close (doc?: Document): Promise<void> {

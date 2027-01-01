@@ -11,6 +11,7 @@ export class WorkbenchCommands extends CommandProvider {
 
     async provide ({ tab }: CommandContext): Promise<Command[]> {
         const actions: [string, string, () => void][] = [
+            ['ssh-project-search', '项目内搜索', () => this.toolbar.open('project')],
             ['ssh-jump', '快速跳转', () => this.toolbar.open('jump')],
             ['ssh-recent', '最近访问的标签与窗格', () => this.toolbar.open('recent')],
             ['ssh-tmux-tree', 'tmux 会话与窗格管理', () => this.toolbar.open('tree')],

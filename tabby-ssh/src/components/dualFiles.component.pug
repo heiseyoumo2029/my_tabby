@@ -5,6 +5,15 @@
 .modal-body
     p(*ngIf='!sources.length') 请先打开 SSH 连接
     p(*ngIf='sources.length') 选择两侧已连接的标签，点击文件夹进入，拖到另一栏或点击箭头复制。以确认框中的目录为准，不移动源文件。
+    .d-flex.gap-2.align-items-center.flex-wrap.mb-2
+        select.form-select.form-select-sm.w-auto(aria-label='选择同步方案', [(ngModel)]='selectedPlan', [disabled]='busy')
+            option([ngValue]='undefined') 同步方案
+            option(*ngFor='let p of plans', [ngValue]='p') {{p.name}}
+        button.btn.btn-sm.btn-secondary([disabled]='!selectedPlan || busy || sides[0].loading || sides[1].loading', (click)='loadPlan()') 载入并比较
+        button.btn.btn-sm.btn-link([disabled]='busy || !selectedPlan', (click)='savePlan(true)') 移除方案
+        input.form-control.form-control-sm.w-auto(aria-label='新方案名称', placeholder='新方案名称', maxlength='60', [(ngModel)]='planName', [disabled]='busy')
+        button.btn.btn-sm.btn-secondary([disabled]='busy || !planName.trim() || sides[0].loading || sides[1].loading', (click)='savePlan()') 保存当前方案
+    small.text-break.d-block.mb-2(*ngIf='selectedPlan as p') {{p.sides[0].path}} → {{p.sides[1].path}} · {{p.verify ? "全量 SHA-256" : "快速比较"}} · 载入不会写入文件
     .d-flex.gap-2.mb-2.align-items-center.flex-wrap
         small 本窗口并发
         select.form-select.form-select-sm.w-auto(aria-label='总并发', [ngModel]='limits[0]', (ngModelChange)='setLimits($event,limits[1])')
