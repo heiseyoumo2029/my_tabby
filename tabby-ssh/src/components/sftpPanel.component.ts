@@ -456,6 +456,8 @@ export class SFTPPanelComponent {
     }
 
     async navigateToTmuxPane (id: string): Promise<void> {
+        // An explicit pane selection must win even if a foreground follow probe is in flight.
+        this.setFollow('off')
         const version = ++this.navigationVersion
         this.tmuxSelectedPane = id
         this.tmuxSelectedPaneChange.emit(id)

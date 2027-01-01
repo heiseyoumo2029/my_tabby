@@ -13,10 +13,11 @@ export const keyPlans: Record<string, Bindings> = {
         'ssh-compose': [['Ctrl-K', 'Ctrl-E']], 'ssh-zoom': [['Ctrl-K', 'Ctrl-Z']] },
 }
 
-export function captureKeys (config: Record<string, unknown>): Bindings {
+export function captureKeys (config: Record<string, unknown>, current?: Record<string, unknown>): Bindings {
     const result: Bindings = {}
     for (const id of Object.keys(baseKeys)) {
-        const value = config[id]
+        // Older snapshots predate some managed commands. Preserve their current bindings.
+        const value = Object.prototype.hasOwnProperty.call(config,id) ? config[id] : current?.[id]
         const entries = typeof value === 'string' ? [value] : value
         if (!Array.isArray(entries) || entries.length > 32 || !entries.every(item => {
             const sequence = Array.isArray(item) ? item : [item]

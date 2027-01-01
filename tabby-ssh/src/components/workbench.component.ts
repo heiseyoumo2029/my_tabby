@@ -217,7 +217,7 @@ export class WorkbenchComponent implements OnDestroy {
         if (this.loading || this.stopped || this.pending || this.busy) { return }
         clearTimeout(this.timer)
         // An explicit next-task request may refresh already watched connections only.
-        const watchedOnly = !this.queryRemote && this.chooseNext
+        const watchedOnly = this.chooseNext
         if (!this.queryRemote && !watchedOnly) { this.rebuild(); this.advance(); return }
         this.loading = true
         this.rebuild()

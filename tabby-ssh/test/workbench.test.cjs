@@ -25,6 +25,36 @@ const { WorkbenchComponent } = load('components/workbench.component', {
     './sshTab.component': {}, '../session/workbench': ops, './projects.component': {}, './dualFiles.component': {}, './hostOverview.component': {},
 })
 
+test('journal targets only the opening session, requires explicit memo confirmation and never runs commands', async () => {
+    const { CommandJournalComponent } = load('components/commandJournal.component', { '@angular/core':angular })
+    const config = {store:{terminal:{commandMemo:[]}},save:async()=>{}}
+    let response = 0
+    const ui = new CommandJournalComponent({}, {disable(){},enable(){}}, {showMessageBox:async()=>({response})},config)
+    const block = {command:'echo demo',project:'项目',cwd:'/srv',output:()=>'<span>'}
+    const tab = {profile:{name:'work',options:{host:'server'}},session:{open:true},basket:new ops.ContextBasket(),
+        journal:{enabled:true,blocks:[block]}}
+    ui.tab = tab
+    ui.tabs = [tab]
+    ui.ngOnInit()
+    ui.query = '项目 server /srv'
+    ui.refresh()
+    assert.equal(ui.rows.length,1)
+    const item = ui.rows[0]
+    ui.select(item)
+    ui.collect(item,true)
+    assert.equal(tab.basket.clips[0].text,'<span>')
+    await ui.memo(item)
+    assert.equal(config.store.terminal.commandMemo.length,0)
+    response = 1
+    await ui.memo(item)
+    assert.equal(config.store.terminal.commandMemo[0].enter,false)
+    tab.session = {open:true}
+    ui.collect(item,false)
+    assert.equal(tab.basket.clips.length,1)
+    assert.match(ui.message,/连接已变化/)
+    ui.ngOnDestroy()
+})
+
 test('host overview is manual, bounded, deduplicated and ignores stale responses', async () => {
     global.document = {hidden:false}
     const tabs = Array.from({length:6},(_,i) => ({session:{open:true}, sshSession:{open:true,ssh:{i}}, profile:{options:{}}, hasFocus:i === 0}))
@@ -155,6 +185,14 @@ test('two-pane scheduler yields capacity only at safe boundaries, then requeues 
     })
     const ui = new DualFilesComponent()
     ui.setLimits(2,1)
+    const changes = ['a','a/b','a/b/file','abc'].map((name,i)=>({kind:'新增',name,source:{isDirectory:i<2},selected:true}))
+    ui.changes = changes
+    ui.selectChange(changes[0],false)
+    assert.deepEqual(changes.map(c=>c.selected),[false,false,false,true])
+    ui.selectChange(changes[2],true)
+    assert(changes.every(c=>c.selected))
+    ui.changes = Array(100).fill(changes[0])
+    assert.equal(ui.pages,1)
     const side = {files: Array.from({length:5000},(_,i)=>i),visible:[]}
     ui.windowFiles(side, {scrollTop:199600, clientHeight:400})
     assert.ok(side.visible.length <= 60)
@@ -275,13 +313,21 @@ test('composer does not send to a switched pane, read-only tab or replacement se
     await ui.send(false)
     assert.deepEqual(sent, ['你好'])
     ui.ngOnDestroy()
+    ui = create()
+    ui.tab = tab
+    await ui.ngOnInit()
+    assert.equal(ui.text,'')
+    assert.equal(ui.page.versions[0],'你好')
+    ui.clearVersions()
+    ui.ngOnDestroy()
+    assert.equal(ui.page.versions.length,0)
+    assert.equal(ui.page.slots[1],'草稿2')
     current = '42:$1:@2:%9:10'
     const other = new SSHComposerComponent({ close () {} }, {}, { disable () {}, enable () {} }, { store: { terminal: {} } })
     other.tab = tab
     await other.ngOnInit()
     assert.equal(other.text,'')
     assert.notEqual(other.page,ui.page)
-    assert.equal(ui.page.versions[0],'你好')
     other.ngOnDestroy()
     delete global.document
 })
@@ -333,6 +379,9 @@ test('shortcut plans protect tmux, memo and multistroke bindings', () => {
     const { keyConflicts, captureKeys, keyPlans, baseKeys } = load('session/shortcutPlans')
     const config = { ...baseKeys, custom: ['Ctrl-K'], profile: { a: ['Ctrl-B'] } }
     assert.equal(captureKeys(config).custom, undefined)
+    const legacy = {...config}
+    delete legacy['ssh-journal']
+    assert.deepEqual(captureKeys(legacy,{...config,'ssh-journal':['F7']})['ssh-journal'],['F7'])
     assert.deepEqual(keyConflicts(baseKeys, [], baseKeys), [])
     const issues = keyConflicts(config, [{ shortcut: 'Ctrl-Alt-R' }], keyPlans['VS Code 风格']).join(' ')
     assert.match(issues, /tmux/)

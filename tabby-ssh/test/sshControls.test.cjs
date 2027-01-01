@@ -23,7 +23,7 @@ class SplitTabComponent {
 const modalMember = name => method('tabby-ssh/src/components/sftpTransferDestinationModal.component.ts', 'SFTPTransferDestinationModalComponent', name)
 const closeFromButton = method('tabby-core/src/components/tabHeader.component.ts', 'TabHeaderComponent', 'closeFromButton')
 const terminalMouse = method('tabby-terminal/src/api/baseTerminalTab.component.ts', 'BaseTerminalTabComponent', 'attachTermContainerHandlers')
-const panelMethods = ['followDirectory', 'followMode', 'setFollow', 'canFollow', 'followStates', 'history', 'cursor', 'documents', 'selectDocument', 'closeDocument', 'navigate', 'showLocation', 'stepHistory', 'backToFiles',
+const panelMethods = ['navigateToTmuxPane', 'followDirectory', 'followMode', 'setFollow', 'canFollow', 'followStates', 'history', 'cursor', 'documents', 'selectDocument', 'closeDocument', 'navigate', 'showLocation', 'stepHistory', 'backToFiles',
     'canGoForward', 'canGoBack', 'close'].map(name => method('tabby-ssh/src/components/sftpPanel.component.ts', 'SFTPPanelComponent', name)).join('\n')
 const program = `class Copy { ${copy} ${focus} ${finish} } class Header { ${closeFromButton} } class Panel { ${panelMethods} }
 class TerminalMouse { ${terminalMouse} }
@@ -310,6 +310,13 @@ async function main () {
     live = false
     await stale
     assert.equal(panel.path, '/manual')
+    panel.paneChosen = {emit(){}}
+    panel.session = {queryTmux:async()=>'/explicit'}
+    await panel.navigateToTmuxPane('%4')
+    await panel.followDirectory('a','/auto',()=>true)
+    assert.equal(panel.path,'/explicit')
+    assert.equal(panel.followMode,'off')
+    assert.equal(panel.tmuxSelectedPane,'%4')
     let closes = 0
     panel.closed = { emit () { closes++ } }
     panel.close()

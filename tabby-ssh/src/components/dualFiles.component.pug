@@ -31,12 +31,12 @@
             button.btn.btn-sm.btn-primary([disabled]='busy', (click)='sync()') 同步已选…
             button.btn.btn-sm.btn-link([disabled]='busy', (click)='clearPlan()') 收起
             button.btn.btn-sm.btn-link([disabled]='!page', (click)='page = page-1') ‹
-            span {{page + 1}}
-            button.btn.btn-sm.btn-link([disabled]='visibleChanges.length < 100', (click)='page = page+1') ›
+            span {{page + 1}} / {{pages}}
+            button.btn.btn-sm.btn-link([disabled]='page + 1 >= pages', (click)='page = page+1') ›
         .change-list
             .d-flex.gap-2.align-items-center(*ngFor='let change of visibleChanges')
                 label
-                    input.me-2(type='checkbox', [(ngModel)]='change.selected', [disabled]='busy || (change.kind !== "新增" && change.kind !== "变更")')
+                    input.me-2(type='checkbox', [ngModel]='change.selected', (ngModelChange)='selectChange(change,$event)', [disabled]='busy || (change.kind !== "新增" && change.kind !== "变更")')
                     | {{change.kind}} · {{change.name}}
                 button.btn.btn-sm.btn-link(*ngIf='change.kind === "变更"', [disabled]='busy', (click)='showDifference(change)') 查看差异
         pre(*ngIf='delta') {{delta}}

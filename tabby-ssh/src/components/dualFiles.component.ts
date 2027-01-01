@@ -138,8 +138,21 @@ export class DualFilesComponent implements OnDestroy {
     private stopScan = false
     private plan?: { a: Tree, b: Tree, check: () => void }
 
-    get visibleChanges (): Change[] {
-        return this.changes.filter(c => !this.changedOnly || !['相同','目录'].includes(c.kind)).slice(this.page*100,this.page*100+100)
+    private filtered (): Change[] {
+        return this.changedOnly ? this.changes.filter(c => c.kind !== '相同' && c.kind !== '目录') : this.changes
+    }
+    get visibleChanges (): Change[] { return this.filtered().slice(this.page*100,this.page*100+100) }
+    get pages (): number { return Math.max(1, Math.ceil(this.filtered().length/100)) }
+
+    selectChange (row: Change, checked: boolean): void {
+        if (this.busy || (row.kind !== '新增' && row.kind !== '变更')) { return }
+        row.selected = checked
+        if (row.kind !== '新增') { return }
+        for (const other of this.changes) {
+            if (other.kind !== '新增') { continue }
+            if (row.source?.isDirectory && other.name.startsWith(row.name + '/')) { other.selected = checked }
+            if (checked && other.source?.isDirectory && row.name.startsWith(other.name + '/')) { other.selected = true }
+        }
     }
     page = 0
     get summary (): string {
@@ -196,6 +209,7 @@ export class DualFilesComponent implements OnDestroy {
         const plan = this.plan
         if (!plan || this.busy) { return }
         this.busy = true
+        this.delta = ''
         try { this.delta = row.name + '\n' + await textDifference(plan.a, plan.b, row, plan.check) }
         catch (e) { this.message = e.message } finally { this.busy = false }
     }
@@ -236,6 +250,7 @@ export class DualFilesComponent implements OnDestroy {
         const to = this.sides.find(s => s !== from)!
         const files = [...from.selected]
         if (!files.length || this.busy || !from.src || !to.src || !to.sftp || from.loading || to.loading) { return }
+        if (from.path !== from.input || to.path !== to.input) { this.message = '路径已编辑，请先按回车进入目录'; return }
         if (files.length + reserved.size > 64 || files.some(f => to.files.some(t => t.name === f.name))) {
             this.message = '队列超过 64 项或已有同名目标，请减少选择或使用目录比较'
             return

@@ -119,7 +119,7 @@ export class ThemePickerComponent implements OnDestroy {
 
     private candidate (plan: string): Bindings {
         if (!plan) { return captureKeys(this.config.store.hotkeys) }
-        return plan === '上次自定义' ? captureKeys(this.config.store.ssh.shortcutBackup) : keyPlans[plan]
+        return plan === '上次自定义' ? captureKeys(this.config.store.ssh.shortcutBackup, this.config.store.hotkeys) : keyPlans[plan]
     }
 
     previewKeys (plan: string): void {

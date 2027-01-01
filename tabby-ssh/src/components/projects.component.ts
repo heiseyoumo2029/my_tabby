@@ -271,6 +271,13 @@ export class ProjectsComponent implements OnDestroy {
                     pendingProject:{ ...entry, pane:jump ? entry.pane : '' } }
                 params.push(item)
             }
+            const verifyTarget = (index: number) => {
+                const {profile,entry} = targets[index]
+                if (this.profile(entry.profile) !== profile ||
+                    endpoint(this.profiles.getConfigProxyForProfile<SSHProfile>(profile).options) !== entry.endpoint) {
+                    throw new Error('SSH 目标已变更，未继续创建分屏')
+                }
+            }
             const leaves: SSHTabComponent[] = []
             const make = (node: Geometry): SplitContainer|SSHTabComponent => {
                 if (typeof node === 'number') {
@@ -286,6 +293,12 @@ export class ProjectsComponent implements OnDestroy {
             }
             for (const tree of p.geometry) {
                 if (this.closed) { break }
+                // Building the preceding group may have waited for Angular initialization.
+                // Recheck the whole next group before creating any of its component views.
+                const verify = (node: Geometry): void => {
+                    if (typeof node === 'number') { verifyTarget(node) } else { node.children.forEach(verify) }
+                }
+                verify(tree)
                 const root = make(tree)
                 const owner = this.creator.create({ type:SplitTabComponent })
                 const attaching = owner.add(root,null,'r')

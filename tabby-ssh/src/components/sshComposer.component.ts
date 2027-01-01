@@ -25,6 +25,7 @@ import type { SSHTabComponent } from './sshTab.component'
                     <option value="" disabled selected>历史版本</option>
                     <option *ngFor="let v of drafts.versions; index as i" [value]="i">{{i+1}} · {{v.slice(0,24)}}</option>
                 </select>
+                <button class="btn btn-sm btn-link" (click)="clearVersions()" [disabled]="busy || composing || !drafts.versions.length">清除历史</button>
                 <ng-container *ngIf="canStore">
                     <button class="btn btn-sm btn-link" (click)="file(true)" [disabled]="busy || composing || !text">加密另存</button>
                     <button class="btn btn-sm btn-link" (click)="file(false)" [disabled]="busy || composing">打开加密草稿</button>
@@ -53,7 +54,7 @@ import type { SSHTabComponent } from './sshTab.component'
                 </div>
                 <button class="btn btn-sm btn-link" (mousedown)="$event.preventDefault()" (click)="tab.addSelection()">添加终端选区</button>
                 <button class="btn btn-sm btn-link" (click)="useBasket(true)">复制路径</button>
-                <button class="btn btn-sm btn-primary" (click)="useBasket(false)" [disabled]="busy || preview">插入勾选项</button>
+                <button class="btn btn-sm btn-primary" (click)="useBasket(false)" [disabled]="busy || preview || !page">插入勾选项</button>
                 <button class="btn btn-sm btn-link" (click)="basket.clips = []">清空</button>
             </details>
             <textarea #editor ngbAutofocus class="form-control font-monospace" rows="12" maxlength="65536" (keydown)="shortcut($event)"
@@ -103,6 +104,7 @@ export class SSHComposerComponent implements OnDestroy {
         const opts = tab.profile.options
         this.scope = JSON.stringify([opts.host, opts.port || 22, ssh?.authUsername, ssh?.serverFingerprint])
         this.canStore = !!(ssh?.serverFingerprint && ssh.authUsername && this.platform.draftFile)
+        const initialBasket = tab.basket
         this.memos = (this.config.store.terminal.commandMemo ?? []).filter(m => m.kind === 'command')
         this.project = (tab.projectMemos ?? []).map(title => {
             const matches = this.memos.filter(m => title && m.title === title)
@@ -112,7 +114,7 @@ export class SSHComposerComponent implements OnDestroy {
         this.target = (ssh?.authUsername || tab.profile.options.user || '?') + '@' + tab.profile.options.host + ':' + (tab.profile.options.port ?? 22)
         this.current = () => !this.closed && tab.hasFocus && tab.terminalInputEnabled && !tab.activeKIPrompt && !tab.fileLayout &&
             !!ssh?.open && !!session?.open && !!shell && session === tab.session && ssh === tab.sshSession && session.shell === shell &&
-            tab.tmuxSocketPath === socket && tab.tmuxExecutablePath === exe
+            initialBasket === tab.basket && tab.tmuxSocketPath === socket && tab.tmuxExecutablePath === exe
         let focus = ''
         this.identify = async () => {
             if (!this.current()) { throw new Error('目标已变化或只读，请重新打开编辑器') }
@@ -154,6 +156,13 @@ export class SSHComposerComponent implements OnDestroy {
         this.page.remember(this.text)
         this.text = value
         this.preview = false
+    }
+
+    clearVersions (): void {
+        if (this.busy || this.composing || !this.page) { return }
+        // Commit the visible slot so closing cannot bring back the previous value.
+        this.page.save(this.text)
+        this.page.versions = []
     }
 
     async file (save: boolean): Promise<void> {

@@ -23,12 +23,21 @@ export class CommandJournalComponent {
     message = ''
     busy = false
     private closed = false
+    private origin: SSHTabComponent['session']
     constructor (public modal: NgbActiveModal, private keys: HotkeysService, private platform: PlatformService, private config: ConfigService) {}
 
-    ngOnInit (): void { this.keys.disable(); this.refresh() }
+    ngOnInit (): void { this.origin = this.tab.session; this.keys.disable(); this.refresh() }
+    private current (): boolean {
+        if (this.closed || !this.origin?.open || this.origin !== this.tab.session) {
+            this.message = 'SSH 连接已变化，请重新打开'
+            return false
+        }
+        return true
+    }
     ngOnDestroy (): void { this.closed = true; this.keys.enable(); this.output = '' }
 
     toggle (): void {
+        if (!this.current()) { return }
         this.tab.journal.enabled = !this.tab.journal.enabled
         if (!this.tab.journal.enabled) { this.tab.journal.clear() }
         this.refresh()
@@ -53,6 +62,7 @@ export class CommandJournalComponent {
     }
 
     select (item: Item): void {
+        if (!item.tab.journal.blocks.includes(item.block)) { this.refresh(); return }
         this.selected = item
         this.message = this.output = ''
         try { this.output = item.block.output() }
@@ -63,6 +73,7 @@ export class CommandJournalComponent {
     collect (item: Item, output: boolean): void {
         if (!item.tab.journal.blocks.includes(item.block)) { this.refresh(); return }
         try {
+            if (!this.current()) { return }
             this.tab.basket.add(item.host + (output ? ' · 输出' : ' · 命令'), output ? this.output : item.block.command)
             this.message = '已加入当前标签的草稿上下文，不会自动执行'
         } catch (e) { this.message = e.message }

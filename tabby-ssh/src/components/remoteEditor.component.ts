@@ -169,13 +169,21 @@ export class RemoteEditorComponent {
             doc.original = text
             this.diff = undefined
             this.message = result.backup ? '已保存，备份：' + result.backup : '已保存'
+            if (doc.text !== text) { this.message += ' · 保存期间的新修改仍未保存' }
         } catch (e) { this.error = e.message } finally { this.busy = false }
     }
 
     async close (doc?: Document): Promise<void> {
         if (this.busy) { return }
         const dirty = (doc ? [doc] : this.documents).filter(d => d.text !== d.original)
-        if (dirty.length && !await this.confirm('放弃未保存修改？', dirty.map(d => d.path).join('\n'))) { return }
+        if (dirty.length) {
+            this.busy = true
+            const before = this.current?.text
+            try {
+                if (!await this.confirm('放弃未保存修改？', dirty.map(d => d.path).join('\n'))) { return }
+                if (this.destroyed || this.current?.text !== before) { this.error = '编辑内容已变化，请重新确认'; return }
+            } finally { this.busy = false }
+        }
         if (!doc || this.documents.length === 1) { this.modal.close(); return }
         this.documents = this.documents.filter(d => d !== doc)
         if (doc === this.current) { this.mount(this.documents[0]) }
