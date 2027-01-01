@@ -35,7 +35,8 @@ function parseConfig (content: string): any {
     if (!value || Object.getPrototypeOf(value) !== Object.prototype || Array.isArray(value)) {
         throw new Error('Invalid configuration document')
     }
-    if (value.encrypted && (!value.vault || typeof value.vault !== 'object')) {
+    const record = value as Record<string, unknown>
+    if (record.encrypted && (!record.vault || typeof record.vault !== 'object')) {
         throw new Error('Incomplete encrypted configuration')
     }
     return value
