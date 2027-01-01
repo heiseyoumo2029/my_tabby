@@ -12,6 +12,7 @@ export class Command {
     id?: string
     label: string
     sublabel?: string
+    badge?: () => number
     locations?: CommandLocation[]
     run: () => Promise<void>
 
@@ -37,6 +38,7 @@ export class Command {
         command.label = button.title
         command.run = async () => button.click?.()
         command.icon = button.icon
+        command.badge = button.badge
         command.locations = [CommandLocation.StartPage]
         if ((button.weight ?? 0) <= 0) {
             command.locations.push(CommandLocation.LeftToolbar)

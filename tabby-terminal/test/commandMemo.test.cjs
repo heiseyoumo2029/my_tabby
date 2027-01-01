@@ -27,6 +27,19 @@ async function main () {
     for (const entry of [{ ...command, shortcut: 'A' }, { ...command, value: 'a\nb' }, { ...command, value: 'x\x1b' },
         { ...keys, value: 'Ctrl-B Unknown' }]) assert.throws(() => api.checkedEntries([entry]))
     assert.throws(() => api.checkedEntries([command, command]))
+    const template = { ...command, value: 'docker logs --tail {{行数:200}} {{服务:api|web}} {{目录}}', kind: 'template' }
+    assert.deepEqual(api.importMemo(api.exportMemo([template])), [template])
+    const fields = api.memoFields(template.value)
+    fields[2].value = "a'b $(whoami)"
+    assert.equal(api.expandMemo(template.value, fields), "docker logs --tail '200' 'api' 'a'\\''b $(whoami)'")
+    fields[0].value = 'x'
+    assert.throws(() => api.expandMemo(template.value, fields))
+    fields[0].value = '20'
+    fields[2].value = 'x\n'
+    assert.throws(() => api.expandMemo(template.value, fields))
+    assert.throws(() => api.memoFields('echo "{{目录}}"'))
+    assert.throws(() => api.memoFields('echo {{x}}; bad'))
+    assert.throws(() => api.memoInput(template))
     const ng = { Component: () => x => x, Injectable: () => x => x }
     const { MemoModalComponent } = load('tabby-terminal/src/memo/memoModal.component.ts', {
         '@angular/core': ng, 'tabby-settings': {}, './entries': api,

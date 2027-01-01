@@ -83,8 +83,9 @@ title-bar(
 
             .btn-group.background
                 .d-flex(
-                    *ngFor='let button of rightToolbarButtons'
+                    *ngFor='let button of rightToolbarButtons', style='position:relative'
                 )
+                    small.badge.bg-warning.text-dark(*ngIf='button.badge && button.badge() as count', style='position:absolute;right:0;top:0;z-index:1;pointer-events:none;padding:1px 4px;font-size:10px') {{count}}
                     button.btn.btn-secondary.btn-tab-bar(
                         [ngbTooltip]='button.label',
                         (click)='button.run && button.run()',

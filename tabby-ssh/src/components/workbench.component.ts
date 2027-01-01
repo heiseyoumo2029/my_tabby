@@ -6,7 +6,7 @@ import { ProjectsComponent } from './projects.component'
 import { DualFilesComponent } from './dualFiles.component'
 import { taskLabel, workMatches, WorkAction, WorkPane } from '../session/workbench'
 
-type View = 'jump'|'tree'|'tasks'
+type View = 'jump'|'tree'|'tasks'|'recent'
 interface Source {
     tab: SSHTabComponent
     title: string
@@ -17,6 +17,7 @@ interface Source {
     panes: WorkPane[]
     path: string
     message: string
+    cached?: boolean
 }
 interface Row {
     source?: Source
@@ -30,9 +31,13 @@ interface Row {
 
 @Injectable()
 export class WorkbenchToolbar extends ToolbarButtonProvider {
-    constructor (private dialogs: NgbModal, hotkeys: HotkeysService, private config: ConfigService) {
+    constructor (private dialogs: NgbModal, hotkeys: HotkeysService, private config: ConfigService, private app: AppService) {
         super()
         hotkeys.hotkey$.subscribe(id => {
+            if (id === 'ssh-recent' || id === 'ssh-next-task') {
+                queueMicrotask(() => this.open(id === 'ssh-recent' ? 'recent' : 'tasks', id))
+                return
+            }
             if (id === 'ssh-projects' || id === 'ssh-dual') {
                 queueMicrotask(() => this.tool(id))
                 return
@@ -47,21 +52,38 @@ export class WorkbenchToolbar extends ToolbarButtonProvider {
         return [{
             weight: 8, title: 'SSH 工作台 · 跳转 / 项目 / 双栏文件 / tmux / AI 任务',
             icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="16" rx="2"/><path d="M12 3v16M12 11h10M5 8l3 3-3 3M8 22h8"/></svg>',
+            badge: () => {
+                let count = 0
+                for (const root of this.app.tabs) {
+                    for (const tab of root instanceof SplitTabComponent ? root.getAllTabs() : [root]) {
+                        if (tab instanceof SSHTabComponent) {
+                            for (const w of tab.watches.values()) { if (w.inbox.pending()) { count++ } }
+                        }
+                    }
+                }
+                return count
+            },
             click: () => this.open('jump'),
         }]
     }
 
-    private tool (id: string): void {
+    tool (id: string): void {
         if (this.dialogs.hasOpenModals()) { return }
         this.dialogs.open(id === 'ssh-projects' ? ProjectsComponent : DualFilesComponent, { size: 'xl' })
     }
 
-    private open (view: View): void {
+    open (view: View, shortcut = ''): void {
         if (this.dialogs.hasOpenModals()) { return }
         const ref = this.dialogs.open(WorkbenchComponent, { size: 'lg' })
         ref.closed.subscribe(id => {
+            if (id?.reader) {
+                ref.hidden.subscribe(() => {
+                    if (id.reader.session === id.session) { id.reader.openPaneReader(id.pane) }
+                })
+            }
             if (id === 'ssh-projects' || id === 'ssh-dual') { ref.hidden.subscribe(() => this.tool(id)) }
         })
+        ref.componentInstance.shortcut = shortcut
         ref.componentInstance.view = view
         ref.componentInstance.queryRemote = this.config.store.ssh.workbenchEnabled
     }
@@ -74,6 +96,13 @@ export class WorkbenchToolbar extends ToolbarButtonProvider {
 })
 export class WorkbenchComponent implements OnDestroy {
     view: View = 'jump'
+    shortcut = ''
+    onlyPending = false
+    timeline = ''
+    private recentHeld = false
+    private releasePending = false
+    private chooseNext = false
+    private recentSelected = false
     queryRemote = true
     query = ''
     sources: Source[] = []
@@ -98,13 +127,21 @@ export class WorkbenchComponent implements OnDestroy {
 
     ngOnInit (): void {
         this.keys.disable()
+        this.chooseNext = this.onlyPending = this.shortcut === 'ssh-next-task'
+        this.recentHeld = this.shortcut === 'ssh-recent' && this.config.store.hotkeys?.['ssh-recent']?.includes('Ctrl-Alt-U')
+        if (this.recentHeld) {
+            document.addEventListener('keydown', this.cycleRecent, true)
+            document.addEventListener('keyup', this.releaseRecent, true)
+            window.addEventListener('blur', this.stopCycling)
+        }
         const tabs = this.app.tabs.flatMap(t => t instanceof SplitTabComponent ? t.getAllTabs() : [t])
         for (const tab of tabs) {
             if (!(tab instanceof SSHTabComponent)) { continue }
             const opt = tab.profile.options
+            const cached = this.queryRemote ? tab.cachedPanel : undefined
             this.sources.push({ tab, ssh: tab.sshSession, session: tab.session, socket: tab.tmuxSocketPath, exe: tab.tmuxExecutablePath,
                 title: tab.profile.name + ' · ' + (tab.sshSession?.authUsername || opt.user || '?') + '@' + opt.host + ':' + (opt.port || 22),
-                panes: [], path: '', message: '' })
+                panes: cached?.panes ?? [], path: cached?.path ?? '', message: cached ? '正在更新' : '', cached: !!cached })
         }
         for (const p of this.config.store.profiles ?? []) {
             if (p.type === 'ssh' && p.id && !p.isTemplate && !this.sources.some(s => s.tab.profile.id === p.id)) {
@@ -114,7 +151,47 @@ export class WorkbenchComponent implements OnDestroy {
         void this.refresh()
     }
 
+    private stopCycling = () => {
+        this.recentHeld = this.releasePending = false
+        document.removeEventListener('keydown', this.cycleRecent, true)
+        document.removeEventListener('keyup', this.releaseRecent, true)
+        window.removeEventListener('blur', this.stopCycling)
+    }
+    private cycleRecent = (e: KeyboardEvent) => {
+        if (!this.recentHeld || e.isComposing || e.keyCode === 229) { return }
+        if (e.code !== 'KeyU' || !e.altKey || !e.ctrlKey) { this.stopCycling(); return }
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        if (!e.repeat && this.rows.length) {
+            this.cursor = (this.cursor + 1) % this.rows.length
+            this.recentSelected = true
+            this.scrollToCursor()
+        }
+    }
+    private releaseRecent = (e: KeyboardEvent) => {
+        if (this.recentHeld && ['Control','Alt'].includes(e.key)) {
+            this.stopCycling()
+            this.releasePending = true
+            this.advance()
+        }
+    }
+    private scrollToCursor (): void {
+        requestAnimationFrame(() => this.host.nativeElement.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }))
+    }
+    private advance (): void {
+        if (this.stopped || this.pending || this.busy || this.loading) { return }
+        if (this.chooseNext) {
+            this.chooseNext = false
+            if (!this.rows.length) { this.error = '没有待处理的关注项'; return }
+            void this.choose(this.rows[0])
+        } else if (this.releasePending && this.view === 'recent') {
+            this.releasePending = false
+            if (this.rows[this.cursor]) { void this.choose(this.rows[this.cursor]) }
+        }
+    }
+
     ngOnDestroy (): void {
+        this.stopCycling()
         this.stopped = true
         clearTimeout(this.renderTimer)
         clearTimeout(this.timer)
@@ -130,13 +207,14 @@ export class WorkbenchComponent implements OnDestroy {
     private async request (s: Source, action: WorkAction, id = '', name = '') {
         if (!this.live(s) || !s.session?.open || !s.ssh?.open || !s.session.shell) { throw new Error('连接已变化或断开，请重新打开工作台') }
         if (action !== 'list' && s.tab.readOnly) { throw new Error('只读观察模式下不能改变 tmux') }
+        if (action === 'list') { return s.ssh.panelSnapshot(s.session.shell, s.socket, s.exe, 'list') }
         return s.ssh.workbench(s.session.shell, s.socket, s.exe, action, id, name)
     }
 
     async refresh (): Promise<void> {
         if (this.loading || this.stopped || this.pending || this.busy) { return }
         clearTimeout(this.timer)
-        if (!this.queryRemote) { this.rebuild(); return }
+        if (!this.queryRemote) { this.rebuild(); this.advance(); return }
         this.loading = true
         this.rebuild()
         const queue = [...this.sources]
@@ -146,6 +224,8 @@ export class WorkbenchComponent implements OnDestroy {
                 try {
                     const snapshot = await this.request(s, 'list')
                     if (!this.live(s)) { throw new Error('连接已变化') }
+                    s.cached = false
+                    s.tab.rememberPanel(snapshot)
                     s.panes = snapshot.panes
                     s.path = snapshot.path
                     s.message = s.panes.length ? '' : '普通 SSH'
@@ -168,6 +248,7 @@ export class WorkbenchComponent implements OnDestroy {
         this.loading = false
         this.rebuild()
         this.schedule()
+        this.advance()
     }
 
     private schedule (): void {
@@ -178,6 +259,8 @@ export class WorkbenchComponent implements OnDestroy {
     }
 
     mode (view: View): void {
+        this.stopCycling()
+        this.onlyPending = this.chooseNext = false
         this.view = view
         this.query = ''
         this.cancel()
@@ -202,6 +285,7 @@ export class WorkbenchComponent implements OnDestroy {
             let group = '', win = ''
             for (const p of s.panes) {
                 const watch = s.tab.watches.get(p.id)
+                if (this.view === 'tasks' && this.onlyPending && !watch?.inbox.pending()) { continue }
                 if (this.view === 'tasks' && !watch && !/codex|claude|mgraftcp|\bmg:cc\b/i.test(p.command + ' ' + p.window)) { continue }
                 const title = p.session + ':' + p.index + '  ' + p.window + ' · ' + p.command
                 if (!workMatches(this.query, s.title, title, p.path, p.title, p.id, watch?.remark || '')) { continue }
@@ -217,15 +301,25 @@ export class WorkbenchComponent implements OnDestroy {
             }
         }
         if (this.view === 'jump') { rows.push(...this.saved.filter(s => workMatches(this.query, s.title, s.detail))) }
+        if (this.view === 'recent') {
+            const age = (r: Row) => r.source?.tab.paneVisits.get(r.pane?.id ?? '') || 0
+            rows.sort((a,b) => age(b) - age(a))
+        }
         if (this.view === 'tasks') {
             const rank = (r: Row) => {
                 const w = r.source?.tab.watches.get(r.pane!.id)
-                return Number(!!w?.pinned) * 2 + Number(!!w?.waiting)
+                return Number(!!w?.inbox.pending()) * 4 + Number(!!w?.pinned) * 2 + Number(!!w?.waiting)
             }
             rows.sort((a, b) => rank(b) - rank(a))
         }
         this.rows = rows
-        this.cursor = Math.max(0, old ? rows.findIndex(r => r.source === old.source && r.profile === old.profile && r.pane?.id === old.pane?.id) : 0)
+        const previousIndex = old ? rows.findIndex(r => r.source === old.source && r.profile === old.profile && r.pane?.id === old.pane?.id) : -1
+        if (this.view === 'recent' && !this.query && !this.recentSelected) {
+            this.cursor = Math.max(0, rows.findIndex(r => !r.source?.tab.hasFocus || r.pane && !r.pane.active))
+        } else {
+            this.cursor = Math.max(0, previousIndex)
+            if (this.recentSelected && old && previousIndex < 0) { this.stopCycling(); this.error = '目标已变化，请重新选择' }
+        }
     }
 
     hidden (s: Source, p: WorkPane, session: boolean): boolean {
@@ -240,6 +334,8 @@ export class WorkbenchComponent implements OnDestroy {
 
     navigate (event: KeyboardEvent): void {
         if (event.isComposing || event.keyCode === 229 || !this.rows.length || this.pending || this.busy) { return }
+        this.chooseNext = false
+        this.recentSelected = true
         if (event.key === 'Enter') {
             event.preventDefault()
             if (!event.repeat) { void this.choose(this.rows[this.cursor]) }
@@ -252,9 +348,11 @@ export class WorkbenchComponent implements OnDestroy {
 
     async choose (row: Row): Promise<void> {
         if (this.busy || this.pending) { return }
+        this.stopCycling()
+        this.chooseNext = false
         const s = row.source
         if (row.pane && s && (this.hidden(s, row.pane, true) || this.hidden(s, row.pane, false))) { return }
-        if (!s || row.pane && !row.pane.active) {
+        if (!s || row.pane && (!row.pane.active || s.cached)) {
             this.ask(row, 'jump', s ? '定位窗格（共享客户端也可能切换）' : '打开已保存的 SSH 连接')
             return
         }
@@ -264,6 +362,10 @@ export class WorkbenchComponent implements OnDestroy {
     private focus (row: Row): void {
         const s = row.source!
         if (!this.live(s)) { this.error = '标签或连接已变化，请重新打开工作台'; return }
+        if (row.pane) {
+            s.tab.recordVisit(row.pane)
+            s.tab.watches.get(row.pane.id)?.inbox.mark(false)
+        }
         this.modal.close()
         this.app.selectTab(s.tab.parent ?? s.tab)
         s.tab.revealTerminal()

@@ -20,39 +20,64 @@ type Source = ReturnType<typeof source>
 // Keep preferences scoped to live tabs; never carry a path over a reconnect.
 const destinations = new WeakMap<SSHTabComponent, { session: Source['session'], peer: WeakRef<SSHTabComponent>, peerSession: WeakRef<object>, path: string }>()
 const reserved = new Set<string>()
-const waiting: (() => void)[] = []
-let active = 0
+interface Ticket { hosts: string[], start: () => void }
+const waiting: Ticket[] = []
+const active = new Set<Ticket>()
+let concurrency = 2
+let perHost = 2
 function dispatch (): void {
-    while (active < 2 && waiting.length) { active++; waiting.shift()!() }
+    while (active.size < concurrency) {
+        const next = waiting.findIndex(t => t.hosts.every(host =>
+            [...active].filter(a => a.hosts.includes(host)).length < perHost))
+        if (next < 0) { break }
+        const [ticket] = waiting.splice(next, 1)
+        active.add(ticket)
+        ticket.start()
+    }
 }
-async function enqueue (task: TabFileTransfer, operation: () => Promise<void>): Promise<void> {
-    let removed = false
-    await new Promise<void>(resolve => {
-        waiting.push(resolve)
-        if (active >= 2) {
-            task.onQueueCancel = () => {
-                const i = waiting.indexOf(resolve)
-                if (i < 0) { return }
-                waiting.splice(i, 1)
-                removed = true
-                resolve()
-            }
-            task.setStatus('排队中')
-            task.setAction('优先', () => {
-                const i = waiting.indexOf(resolve)
-                if (i > 0) { waiting.splice(i, 1); waiting.unshift(resolve) }
-            })
-        }
-        dispatch()
-    })
-    task.onQueueCancel = undefined
-    if (removed) { return }
-    try {
+
+export async function enqueue (task: TabFileTransfer, hosts: string[], operation: () => Promise<void>): Promise<void> {
+    let running: Ticket|undefined
+    const release = () => {
+        if (running) { active.delete(running); running = undefined; dispatch() }
+    }
+    const acquire = async () => {
         if (task.isCancelled()) { return }
-        task.enablePause()
-        task.setStatus('')
+        const status = task.getStatus?.() ?? ''
+        await new Promise<void>(resolve => {
+            const ticket: Ticket = { hosts, start: () => { running = ticket; resolve() } }
+            waiting.push(ticket)
+            dispatch()
+            if (!running) {
+                task.onQueueCancel = () => {
+                    const i = waiting.indexOf(ticket)
+                    if (i < 0) { return }
+                    waiting.splice(i, 1)
+                    resolve()
+                }
+                task.setStatus('排队中')
+                task.setAction('优先', () => {
+                    const i = waiting.indexOf(ticket)
+                    if (i > 0) { waiting.splice(i, 1); waiting.unshift(ticket) }
+                })
+            }
+        })
+        task.onQueueCancel = undefined
+        if (running && !task.isCancelled()) { task.enablePause(); task.setStatus(status) }
+    }
+    try {
+        await acquire()
+        if (!running || task.isCancelled()) { return }
+        task.yieldSlot = async pause => {
+            release()
+            await pause
+            await acquire()
+        }
         await operation()
-    } finally { active--; dispatch() }
+    } finally {
+        task.yieldSlot = undefined
+        release()
+    }
 }
 
 interface Side {
@@ -63,6 +88,9 @@ interface Side {
     input: string
     loading: boolean
     files: SFTPFile[]
+    visible: SFTPFile[]
+    offset: number
+    viewport?: HTMLElement
     error: string
 }
 
@@ -73,19 +101,26 @@ interface Side {
         .panels { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
         .panel { border:1px solid #8886; padding:.5rem; border-radius:.4rem; }
         .entries { height:48vh; overflow:auto; }
-        .entry { display:flex; align-items:center; gap:.25rem; border-bottom:1px solid #8883; padding:.25rem; }
+        .entry { height:40px; display:flex; align-items:center; gap:.25rem; border-bottom:1px solid #8883; padding:.25rem; }
         .entry[draggable=true] { cursor:grab; }
-        .entry > :first-child { flex:1; min-width:0; overflow-wrap:anywhere; text-align:left; }
+        .entry > :first-child { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
         .drop { outline:2px dashed var(--bs-primary); }
         @media (max-width:600px) { .panels { grid-template-columns:1fr; } .entries { height:20vh; } }
     `],
 })
 export class DualFilesComponent implements OnDestroy {
     sources: Source[] = []
-    sides: Side[] = [0, 1].map(() => ({ version: 0, path: '/', input: '/', loading: false, files: [], error: '' }))
+    sides: Side[] = [0, 1].map(() => ({ version: 0, path: '/', input: '/', loading: false, files: [], visible: [], offset: 0, error: '' }))
     dragging?: { from: Side, file: SFTPFile }
     busy = false
     message = ''
+    get limits (): [number, number] { return [concurrency, perHost] }
+    setLimits (total: number, host: number): void {
+        const limit = (n: number) => Number.isInteger(n) && n > 0 && n <= 8 ? n : 2
+        concurrency = limit(total)
+        perHost = limit(host)
+        dispatch()
+    }
     private closed = false
     private readonly reloadPending = new Set<Side>()
 
@@ -126,12 +161,22 @@ export class DualFilesComponent implements OnDestroy {
         this.sides.reverse()
     }
 
+    windowFiles (side: Side, viewport?: HTMLElement): void {
+        if (viewport) { side.viewport = viewport }
+        const count = Math.max(60, Math.ceil((viewport?.clientHeight ?? 0) / 40) + 32)
+        const first = Math.max(0, Math.min(Math.floor((viewport?.scrollTop ?? 0) / 40) - 16, side.files.length - count))
+        if (viewport && first === side.offset && side.visible.length === Math.min(count, side.files.length)) { return }
+        side.offset = first
+        side.visible = side.files.slice(first, first + count)
+    }
+
     async change (side: Side, src: Source, saved?: string): Promise<void> {
         if (this.busy) { return }
         this.dragging = undefined
         side.src = src
         side.sftp = undefined
         side.files = []
+        this.windowFiles(side)
         side.input = side.path = src.tab.sftpPath || '/'
         const version = ++side.version
         side.loading = true
@@ -157,10 +202,13 @@ export class DualFilesComponent implements OnDestroy {
             const files = await client.readdir(folder)
             if (version !== side.version) { return }
             if (!this.live(s)) { throw new Error('连接已断开') }
+            const changed = side.path !== folder
             side.path = side.input = folder
             side.sftp = client
             side.files = files.filter(f => f.name && f.name !== '.' && f.name !== '..' && path.join(folder, f.name) === f.fullPath &&
                 !/[\\/\x00-\x1f]/.test(f.name)).sort((a,b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name))
+            if (changed && side.viewport) { side.viewport.scrollTop = 0 }
+            this.windowFiles(side)
         } catch (e) {
             if (version === side.version) { side.error = e.message; side.input = side.path }
         } finally {
@@ -218,7 +266,7 @@ export class DualFilesComponent implements OnDestroy {
                 const task = new TabFileTransfer(file)
                 try {
                     this.platform.registerFileTransfer(task)
-                    await FileTransfer.during(task, file.name, () => enqueue(task, async () => {
+                    await FileTransfer.during(task, file.name, () => enqueue(task, [a, b].map(s => s.ssh?.serverFingerprint || s.tab.profile.options.host), async () => {
                         if (!bound(a) || !bound(b)) { throw new Error('传输连接已变化') }
                         const current = (await src.readdir(path.dirname(file.fullPath))).find(f => f.name === file.name)
                         if (task.isCancelled()) { return }

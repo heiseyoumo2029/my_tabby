@@ -24,6 +24,74 @@ const { WorkbenchComponent } = load('components/workbench.component', {
     './sshTab.component': {}, '../session/workbench': ops, './projects.component': {}, './dualFiles.component': {},
 })
 
+test('pending tasks support snoozing, bounded events, no false completion and explicit reads', () => {
+    const box = new ops.TaskInbox()
+    box.record('所在窗口已安静 60 秒（非完成信号）', 1)
+    assert.equal(box.pending(2), false)
+    box.record('疑似等待确认', 3)
+    assert.equal(box.pending(4), true)
+    box.snooze(5)
+    assert.equal(box.pending(300004), false)
+    assert.equal(box.pending(300005), true)
+    for (let i = 0; i < 50; i++) box.record('note' + i)
+    assert.equal(box.events.length, 32)
+    box.mark(false)
+    assert.equal(box.pending(), false)
+})
+
+test('recent order crosses hosts; task navigation only acknowledges the selected watch', async () => {
+    const sources = [1,2].map(i => {
+        const pane = { id: String(i), index: '12.0', window: 'job', command: 'codex', session: 'dev', path: '/test', active: true }
+        const inbox = new ops.TaskInbox()
+        inbox.record('alert')
+        return { title: 'host' + i, panes: [pane], tab: { paneVisits: new Map([[pane.id, i]]),
+            title: '', watches: new Map([[pane.id, { inbox }]]), revealTerminal () {}, recordVisit () {} } }
+    })
+    let focused
+    const ui = new WorkbenchComponent({ close () {} }, { tabs: sources.map(s => s.tab), selectTab: s => { focused = s } }, {}, {}, {}, {})
+    ui.stopCycling = () => {}
+    ui.sources = sources
+    ui.view = 'recent'
+    ui.rebuild()
+    assert.equal(ui.rows[0].source, sources[1])
+    ui.view = 'tasks'
+    ui.onlyPending = true
+    ui.rebuild()
+    await ui.choose(ui.rows[0])
+    ui.rebuild()
+    assert.equal(focused, sources[0].tab)
+    assert.equal(ui.rows.length, 1)
+    assert.equal(ui.rows[0].source, sources[1])
+})
+
+test('two-pane scheduler yields capacity only at safe boundaries, then requeues fairly', async () => {
+    const { enqueue, DualFilesComponent } = load('components/dualFiles.component', {
+        '@angular/core': angular, path, './sshTab.component': {}, 'tabby-core': {}, '../session/tabTransfer': {},
+    })
+    const ui = new DualFilesComponent()
+    ui.setLimits(2,1)
+    const side = {files: Array.from({length:5000},(_,i)=>i),visible:[]}
+    ui.windowFiles(side, {scrollTop:199600, clientHeight:400})
+    assert.ok(side.visible.length <= 60)
+    assert.equal(side.visible.at(-1), 4999)
+    function task () { return { setStatus () {}, setAction () {}, enablePause () {}, isCancelled: () => false } }
+    const events = [], a = task(), b = task(), c = task()
+    let resume, finish
+    const pause = new Promise(r => { resume = r })
+    const transfer = new Promise(r => { finish = r })
+    const one = enqueue(a, ['A'], async () => { events.push('A'); await a.yieldSlot(pause); events.push('resumed') })
+    const two = enqueue(b, ['A'], async () => { events.push('B'); await transfer })
+    const three = enqueue(c, ['C'], async () => { events.push('C') })
+    await new Promise(r => setImmediate(r))
+    assert.deepEqual(events, ['A','C','B'])
+    resume()
+    await new Promise(r => setImmediate(r))
+    assert.equal(events.length, 3)
+    finish()
+    await Promise.all([one,two,three])
+    assert.equal(events[3], 'resumed')
+})
+
 test('color shortcuts switch only the active local slot, validate imported presets and roll back failed writes', async () => {
     const themes = load('../../tabby-terminal/src/tmuxThemes', {
         '../../contrib/tmux-presets/themes.json': require('../../contrib/tmux-presets/themes.json'),

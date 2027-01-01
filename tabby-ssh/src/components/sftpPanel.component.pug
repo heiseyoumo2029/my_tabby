@@ -4,6 +4,12 @@
             i.fas.fa-arrow-left(aria-hidden='true')
         button.btn.btn-sm.btn-link(type='button', [disabled]='!canGoForward', [title]='"Go forward" | translate', [attr.aria-label]='"Go forward" | translate', (click)='stepHistory(1)')
             i.fas.fa-arrow-right(aria-hidden='true')
+    .btn-group(ngbDropdown, container='body')
+        button.btn.btn-sm.btn-link(type='button', ngbDropdownToggle, [class.text-warning]='followPaused || followError', [title]='followError || "切换跟随方式；目录由前台终端提供"') {{followPaused ? '跟随已暂停' : followError ? '目录未知' : followMode === 'cwd' ? '跟随目录' : followMode === 'pane' ? '跟随窗格' : '固定目录'}}
+        div(ngbDropdownMenu)
+            button(type='button', ngbDropdownItem, (click)='setFollow("off")') 固定目录（不跟随）
+            button(type='button', ngbDropdownItem, (click)='setFollow("cwd")') 跟随终端目录 · 手动浏览暂停
+            button(type='button', ngbDropdownItem, (click)='setFollow("pane")') 仅切换窗格时跟随 · 记住浏览位置
     .workspace-modes
         button.btn.btn-sm.btn-link(type='button', (click)='hidePanel.emit()', translate) Terminal only
         button.btn.btn-sm.btn-link(type='button', [attr.aria-pressed]='layout === "split"', (click)='layoutChange.emit("split")', translate) Side by side
@@ -159,7 +165,8 @@ ng-container(*ngIf='preview as file')
                 *ngFor='let item of visibleFiles; trackBy: rowKey',
                 [title]='item.name',
                 (contextmenu)='showContextMenu(item, $event)',
-                (click)='open(item, fileRow)'
+                [class.active]='selectedFile === item.fullPath'
+                (click)='selectedFile = item.fullPath; open(item, fileRow)'
             )
                 i.fa-fw([class]='getIcon(item)')
                 span {{item.name}}

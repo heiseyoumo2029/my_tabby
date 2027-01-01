@@ -7,6 +7,9 @@ import { commandSlots, commandId } from './session/shellCommands'
 @Injectable()
 export class SSHHotkeyProvider extends HotkeyProvider {
     hotkeys: HotkeyDescription[] = [
+        { id: 'ssh-recent', name: 'SSH：最近访问的标签与窗格' },
+        { id: 'ssh-next-task', name: 'SSH：下一个待处理任务' },
+        { id: 'ssh-capture', name: 'SSH：阅读 / 复制 tmux 历史' },
         { id: 'ssh-jump', name: 'SSH：快速跳转' },
         { id: 'ssh-projects', name: 'SSH：项目与标签分组' },
         { id: 'ssh-dual', name: 'SSH：双栏文件传输' },

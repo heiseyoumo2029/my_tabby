@@ -11,18 +11,46 @@ export interface WorkPane {
     dead: boolean
 }
 
-export type WorkAction = 'status'|'observe'|'buffer-info'|'buffer-read'|'list'|'focus'|'prompt'|'jump'|'new-session'|'new-window'|'split-window'|
+export type WorkAction = 'status'|'capture'|'new-here'|'observe'|'buffer-info'|'buffer-read'|'list'|'focus'|'prompt'|'jump'|'new-session'|'new-window'|'split-window'|
     'rename-session'|'rename-window'|'rename-pane'|'kill-session'|'kill-window'|'kill-pane'
 
 export interface WorkSnapshot {
     panes: WorkPane[]
     focus: string
     guard?: string
+    captured?: string
     samples?: Record<string, { line: string, waiting?: boolean, finished?: boolean }>
     clipboard?: { token: string, size: number, age: number, data?: string }
     waiting?: boolean
     finished?: boolean
     path: string
+}
+
+// Only user-facing status, never store captured text or raw terminal input here.
+export class TaskInbox {
+    unread = false
+    snoozeUntil = 0
+    pendingSince = 0
+    events: { time: number, note: string }[] = []
+
+    record (note: string, now = Date.now()): void {
+        this.events.unshift({ time: now, note })
+        this.events.length = Math.min(this.events.length, 32)
+        if (note.includes('安静')) { return }
+        if (!this.unread) { this.pendingSince = now }
+        this.unread = true
+    }
+
+    pending (now = Date.now()): boolean { return this.unread && now >= this.snoozeUntil }
+    mark (unread: boolean, now = Date.now()): void {
+        if (unread && !this.unread) { this.pendingSince = now }
+        this.unread = unread
+        this.snoozeUntil = 0
+    }
+    snooze (now = Date.now()): void {
+        this.mark(true, now)
+        this.snoozeUntil = now + 5 * 60000
+    }
 }
 
 export function workMatches (query: string, ...parts: string[]): boolean {

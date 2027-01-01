@@ -194,6 +194,70 @@ export class SFTPPanelComponent {
         }
     }
 
+    followMode: 'off'|'cwd'|'pane' = 'off'
+    followPaused = false
+    followError = ''
+    private followed = ''
+    private followStates = new Map<string, { path: string, cwd: string, scroll: number, selected: string }>()
+    selectedFile = ''
+    private followingRequest = false
+    private activeDirectory = ''
+    get canFollow (): boolean {
+        return this.followMode !== 'off' && !this.followPaused && !this.preview && this.editingPath === null &&
+            !this.showFilter && !this.followingRequest && !!this.fileList && !!this.sftp && !this.ngbModal.hasOpenModals()
+    }
+
+    setFollow (mode: 'off'|'cwd'|'pane'): void {
+        if (this.followingRequest) { this.navigationVersion++ }
+        this.followMode = mode
+        this.followPaused = false
+        this.followError = this.followed = ''
+        this.followStates.clear()
+        if (mode !== 'off') {
+            this.tmuxSelectedPane = ''
+            this.tmuxSelectedPaneChange.emit('')
+        }
+    }
+
+    async followDirectory (id: string, cwd: string, valid: () => boolean): Promise<void> {
+        if (!this.canFollow || !valid()) { return }
+        if (!id || !cwd.startsWith('/') || /[\x00-\x1f]/.test(cwd)) {
+            this.followError = '无法识别当前目录'
+            return
+        }
+        this.followError = ''
+        const switched = this.followed !== id
+        if (!switched && (this.followMode === 'pane' || cwd === this.path)) { return }
+        const list = this.host.nativeElement.querySelector<HTMLElement>('.file-list')
+        if (this.followed) {
+            this.followStates.set(this.followed, { path: this.path, cwd: this.activeDirectory,
+                scroll: list?.scrollTop ?? 0, selected: this.selectedFile })
+            if (this.followStates.size > 48) { this.followStates.delete(this.followStates.keys().next().value!) }
+        }
+        const saved = this.followStates.get(id)
+        const restore = saved && (this.followMode === 'pane' || saved.cwd === cwd) ? saved : null
+        const destination = restore?.path ?? cwd
+        this.followingRequest = true
+        const version = this.navigationVersion + 1
+        const current = () => valid() && this.followMode !== 'off' && !this.followPaused && !this.preview &&
+            this.editingPath === null && !this.showFilter && !this.ngbModal.hasOpenModals()
+        try {
+            await this.showLocation({ path: destination, file: null }, null, false, false, current)
+            if (this.navigationVersion !== version || !current()) { return }
+            if (this.path !== destination) { this.followPaused = true; return }
+            this.followed = id
+            this.activeDirectory = cwd
+            this.selectedFile = restore?.selected ?? ''
+            if (list) {
+                requestAnimationFrame(() => {
+                    if (this.navigationVersion !== version || !current()) { return }
+                    list.scrollTop = restore?.scroll ?? 0
+                    this.updateWindow(list)
+                })
+            }
+        } finally { this.followingRequest = false }
+    }
+
     private navigationVersion = 0
     private history: PanelLocation[] = []
     private cursor = -1
@@ -233,7 +297,10 @@ export class SFTPPanelComponent {
 
     // Keep the displayed directory and the history cursor together: neither moves
     // until a remote read succeeds and is still the most recent request.
-    private async showLocation (target: PanelLocation, index: number|null, reload = false, fallbackOnError = false): Promise<void> {
+    private async showLocation (target: PanelLocation, index: number|null, reload = false, fallbackOnError = false, automatic?: () => boolean): Promise<void> {
+        if (!automatic && !target.file && target.path !== this.path && this.fileList && this.followMode === 'cwd') {
+            this.followPaused = true
+        }
         const version = ++this.navigationVersion
         const changedDirectory = this.path !== target.path
         if (changedDirectory || reload || !this.fileList) {
@@ -241,15 +308,16 @@ export class SFTPPanelComponent {
             try {
                 files = await this.sftp.readdir(target.path)
             } catch (error) {
-                if (version !== this.navigationVersion) { return }
+                if (version !== this.navigationVersion || (automatic && !automatic())) { return }
                 this.notifications.error(error.message)
                 if (!this.fileList && fallbackOnError && target.path !== '/') {
                     await this.navigate('/', false)
                 } else if (!this.fileList) { this.connectionError = error.message }
                 return
             }
-            if (version !== this.navigationVersion) { return }
+            if (version !== this.navigationVersion || (automatic && !automatic())) { return }
             if (changedDirectory) {
+                this.selectedFile = ''
                 this.clearFilter()
                 this.previewTrigger = undefined
             }

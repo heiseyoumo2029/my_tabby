@@ -6,6 +6,20 @@ import { TerminalDecorator } from '../api/decorator'
 import { MemoModalComponent } from './memoModal.component'
 import { MemoEntry, memoInput, portableChord } from './entries'
 
+function templateContext (tab: BaseTerminalTabComponent<any>): MemoModalComponent['context'] {
+    return async () => {
+        const extra = tab as BaseTerminalTabComponent<any> & { memoContext?: MemoModalComponent['context'] }
+        const result = await extra.memoContext?.()
+        const selected = tab.frontend?.getSelection() ?? ''
+        const date = new Date()
+        return {
+            values: { ...result?.values, date: new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0,10),
+                selection: selected.length <= 4096 && !/[\r\n]/.test(selected) ? selected : '' },
+            check: result?.check ?? (async () => true),
+        }
+    }
+}
+
 @Injectable()
 export class MemoToolbar extends ToolbarButtonProvider {
     constructor (private dialogs: NgbModal, private app: AppService, private translate: TranslateService) { super() }
@@ -29,6 +43,7 @@ export class MemoToolbar extends ToolbarButtonProvider {
         // Never retarget a pending click to another pane or a reconnected session.
         panel.canSend = () => !!target && !!session?.open && target.session === session &&
             target.terminalInputEnabled && this.activeTerminal() === target
+        if (target) { panel.context = templateContext(target) }
         panel.send = entry => {
             if (!target || !panel.canSend()) { return false }
             target.sendInput(memoInput(entry))
@@ -63,6 +78,24 @@ export class MemoShortcuts extends TerminalDecorator {
             const chord = portableChord(getKeystrokeName(keys))
             const entry: MemoEntry|undefined = this.config.store.terminal.commandMemo.find(item => item.shortcut === chord)
             if (!entry || this.hotkeys.isStrokeReserved(chord, portableChord)) { return }
+            if (entry.kind === 'template') {
+                event.preventDefault()
+                event.stopImmediatePropagation()
+                if (event.repeat) { return }
+                const session = tab.session
+                const ref = this.dialogs.open(MemoModalComponent, { size: 'lg', backdrop: 'static' })
+                const panel: MemoModalComponent = ref.componentInstance
+                panel.context = templateContext(tab)
+                panel.canSend = () => tab.hasFocus && session === tab.session && !!session?.open && tab.terminalInputEnabled
+                panel.send = item => {
+                    if (!panel.canSend()) { return false }
+                    tab.sendInput(memoInput(item))
+                    return true
+                }
+                ref.hidden.subscribe(() => { if (panel.canSend() && document.hasFocus()) { tab.frontend?.focusNow() } })
+                void panel.prepare(entry)
+                return
+            }
             let data: string
             try { data = memoInput(entry) } catch { return }
             event.preventDefault()

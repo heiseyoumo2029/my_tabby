@@ -115,6 +115,28 @@ try:
     selector = sess + ':' + win + '.' + pane
     if run('display-message', '-p', '-t', selector, identity) != wanted:
         result(error='目标窗格已变化，请刷新')
+    if action == 'capture':
+        import base64
+        # Ranges count physical grid rows backwards from the bottom (1 = last).
+        if name == 'screen':
+            span = []
+        else:
+            if not re.fullmatch(r'[1-9]\d{0,4}:[1-9]\d{0,4}', name): result(error='无效的捕获范围')
+            first, last = map(int, name.split(':'))
+            if not 1 <= first <= last <= 20000: result(error='范围应在 1–20000 行内')
+            height, history = map(int, run('display-message', '-p', '-t', selector, '#{pane_height} #{history_size}').split())
+            if first > height + history: result(error='指定内容不在 tmux 保留范围内')
+            span = ['-S', str(max(-history, height - last)), '-E', str(height - first)]
+        with subprocess.Popen(command + ['capture-pane', '-p', '-t', selector] + span,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as child:
+            raw = child.stdout.read(8388609)
+            if len(raw) > 8388608:
+                child.kill()
+                result(error='超过 8 MiB，请缩小捕获范围')
+            if child.wait(timeout=3): result(error='无法捕获指定范围')
+        if run('display-message', '-p', '-t', selector, identity) != wanted:
+            result(error='捕获期间窗格已变化')
+        result(focus=wanted, path='', panes=[], captured=base64.b64encode(raw).decode('ascii'))
     if action == 'prompt':
         result(focus=focus, path='', panes=[], **inspect_prompt(selector))
     if action.startswith('rename-') or action == 'new-session':
@@ -123,6 +145,12 @@ try:
         if sess != target: run('switch-client', '-c', tty, '-t', sess)
         run('select-window', '-t', sess + ':' + win, ';', 'select-pane', '-t', selector)
     elif action == 'new-session': run('new-session', '-d', '-s', name)
+    elif action == 'new-here':
+        # -c accepts a tmux format, not a shell command. Escape literal # in paths.
+        cwd = run('display-message', '-p', '-t', selector, '#{pane_current_path}')
+        if not cwd.startswith('/') or any(ord(c) < 32 for c in cwd) or not os.path.isdir(cwd):
+            result(error='无法确认窗格工作目录')
+        run('new-window', '-d', '-t', sess + ':', '-c', cwd.replace('#', '##'))
     elif action == 'new-window': run('new-window', '-d', '-t', sess + ':')
     elif action == 'split-window': run('split-window', '-d', '-t', selector)
     elif action == 'rename-session': run('rename-session', '-t', sess, name)

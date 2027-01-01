@@ -1,3 +1,5 @@
+import { WorkbenchCommands } from './workbenchCommands'
+import { PaneReaderComponent } from './components/paneReader.component'
 import { MarkdownReaderComponent } from './components/markdownReader.component'
 import { ProjectsComponent } from './components/projects.component'
 import { DualFilesComponent } from './components/dualFiles.component'
@@ -9,7 +11,7 @@ import { FormsModule } from '@angular/forms'
 import { NgbModule } from '@ng-bootstrap/ng-bootstrap'
 import { ToastrModule } from 'ngx-toastr'
 import { NgxFilesizeModule } from 'ngx-filesize'
-import TabbyCoreModule, { ToolbarButtonProvider, ConfigProvider, TabRecoveryProvider, HotkeyProvider, TabContextMenuItemProvider, ProfileProvider } from 'tabby-core'
+import TabbyCoreModule, { CommandProvider, ToolbarButtonProvider, ConfigProvider, TabRecoveryProvider, HotkeyProvider, TabContextMenuItemProvider, ProfileProvider } from 'tabby-core'
 import { SettingsTabProvider } from 'tabby-settings'
 import TabbyTerminalModule from 'tabby-terminal'
 
@@ -52,7 +54,9 @@ import { SFTPTransferDestinationModalComponent } from './components/sftpTransfer
     providers: [
         ThemeShortcuts,
         { provide: ToolbarButtonProvider, useExisting: ThemeShortcuts, multi: true },
-        { provide: ToolbarButtonProvider, useClass: WorkbenchToolbar, multi: true },
+        WorkbenchToolbar,
+        { provide: ToolbarButtonProvider, useExisting: WorkbenchToolbar, multi: true },
+        { provide: CommandProvider, useClass: WorkbenchCommands, multi: true },
         { provide: ConfigProvider, useClass: SSHConfigProvider, multi: true },
         { provide: SettingsTabProvider, useClass: SSHSettingsTabProvider, multi: true },
         { provide: TabRecoveryProvider, useClass: RecoveryProvider, multi: true },
@@ -64,6 +68,7 @@ import { SFTPTransferDestinationModalComponent } from './components/sftpTransfer
     declarations: [
         ThemePickerComponent,
         WorkbenchComponent,
+        PaneReaderComponent,
         ProjectsComponent,
         DualFilesComponent,
         DocumentPickerComponent,

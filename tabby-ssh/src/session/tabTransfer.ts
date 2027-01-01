@@ -31,6 +31,12 @@ export class TabFileTransfer extends FileTransfer {
         })
     }
     private paused?: Promise<void>
+    yieldSlot?: (pause: Promise<void>) => Promise<void>
+    private async checkpoint (): Promise<void> {
+        while (this.paused && !this.isCancelled()) {
+            await (this.yieldSlot ? this.yieldSlot(this.paused) : this.paused)
+        }
+    }
     protected done = false
     protected transferSize = 0
 
@@ -68,7 +74,7 @@ export class TabFileTransfer extends FileTransfer {
             const entries: { file: SFTPFile, relative: string }[] = []
             const scan = async (folder: string, relative: string): Promise<void> => {
                 if (this.isCancelled()) { throw new Error('Transfer cancelled') }
-                if (this.paused) { await this.paused }
+                if (this.paused) { await this.checkpoint() }
                 if (this.isCancelled()) { throw new Error('Transfer cancelled') }
                 if (relative.split('/').length > 128) { throw new Error('目录嵌套过深') }
                 for (const file of await source.readdir(folder)) {
@@ -90,7 +96,7 @@ export class TabFileTransfer extends FileTransfer {
             }
             await scan(this.file.fullPath, '')
             for (const entry of entries) {
-                if (this.paused) { await this.paused }
+                if (this.paused) { await this.checkpoint() }
                 if (this.isCancelled()) { throw new Error('Transfer cancelled') }
                 const target = path.join(destinationPath, entry.relative)
                 this.setStatus(entry.relative)
@@ -123,7 +129,7 @@ export class TabFileTransfer extends FileTransfer {
             output = await destination.open(destinationPath, russh.OPEN_WRITE | russh.OPEN_CREATE | 0x20)
             created = true
             while (!this.isCancelled()) {
-                if (this.paused) { await this.paused }
+                if (this.paused) { await this.checkpoint() }
                 if (this.isCancelled()) { break }
                 const chunk = await input.read()
                 if (!chunk.length) {

@@ -430,6 +430,20 @@ export class SSHSession {
         return this.runDirectoryProbe(capture ? 'markdown' : 'path', key ?? '', executable, socket)
     }
 
+    // Coalesce only concurrent metadata reads for the same login PTY and socket.
+    // Guards, captures, clipboard reads and mutations always make a fresh request.
+    private panelReads = new WeakMap<russh.Channel, Map<string, Promise<WorkSnapshot>>>()
+    async panelSnapshot (shell: russh.Channel, socket: string, executable: string, action: 'list'|'status'): Promise<WorkSnapshot> {
+        const key = JSON.stringify([socket, executable, action])
+        const reads = this.panelReads.get(shell) ?? new Map<string, Promise<WorkSnapshot>>()
+        this.panelReads.set(shell, reads)
+        const pending = reads.get(key) ?? reads.get(JSON.stringify([socket, executable, 'list']))
+        if (pending) { return pending }
+        const read = this.workbench(shell, socket, executable, action)
+        reads.set(key, read)
+        try { return await read } finally { reads.delete(key) }
+    }
+
     async workbench (shell: russh.Channel, socket: string, executable: string, action: WorkAction, id = '', name = ''): Promise<WorkSnapshot> {
         const key = await this.shellIdentities.get(shell)
         if (!key || this.destroying || [socket, executable].some(s => s && (!s.startsWith('/') || s.includes('\0')))) {
@@ -441,7 +455,7 @@ export class SSHSession {
                 [p.session, p.window, p.index, p.title, p.command, p.path].some(s => typeof s !== 'string'))) {
             throw new Error('无法识别远端工作区数据')
         }
-        return { focus: info.focus, samples: info.samples, clipboard: info.clipboard, guard: info.guard, waiting: info.waiting === true, finished: info.finished === true, panes: info.panes, path: info.path }
+        return { focus: info.focus, captured: info.captured, samples: info.samples, clipboard: info.clipboard, guard: info.guard, waiting: info.waiting === true, finished: info.finished === true, panes: info.panes, path: info.path }
     }
 
     private async runDirectoryProbe (op: 'list'|'path'|'fit'|'refresh'|'watch-bind'|'watch-return'|'markdown'|'workbench', key = '', executable = '', socketPath = '', watch = ''): Promise<Partial<WorkSnapshot> & { recent?: string, watch?: string, sessions?: string[] }> {
@@ -451,7 +465,7 @@ export class SSHSession {
         let finished = false
         const chunks: Buffer[] = []
         const errors: Buffer[] = []
-        const bufferRead = op === 'workbench' && JSON.parse(watch)[0] === 'buffer-read'
+        const bufferRead = op === 'workbench' && ['buffer-read', 'capture'].includes(JSON.parse(watch)[0])
         const limit = bufferRead ? 12 * 1024 * 1024 : op === 'workbench' ? 1024 * 1024 : 65536
         let size = 0
         let timer: ReturnType<typeof setTimeout>|undefined = undefined

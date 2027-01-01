@@ -8,6 +8,7 @@ export interface ToolbarButton {
     icon?: string
 
     title: string
+    badge?: () => number
 
     /**
      * Optional Touch Bar icon ID

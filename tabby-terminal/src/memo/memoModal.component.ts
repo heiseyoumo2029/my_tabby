@@ -2,7 +2,7 @@ import { Component, OnDestroy } from '@angular/core'
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { ConfigService, HotkeysService, PlatformService } from 'tabby-core'
 import { HotkeyInputModalComponent } from 'tabby-settings'
-import { checkedEntries, exportMemo, importMemo, MAX_ENTRIES, MAX_FILE_BYTES, MemoEntry, portableChord, validShortcut } from './entries'
+import { memoFields, expandMemo, MemoField, checkedEntries, exportMemo, importMemo, MAX_ENTRIES, MAX_FILE_BYTES, MemoEntry, portableChord, validShortcut } from './entries'
 
 @Component({
     templateUrl: './memoModal.component.pug',
@@ -18,6 +18,46 @@ export class MemoModalComponent implements OnDestroy {
     canSend: () => boolean = () => false
     send: (item: MemoEntry) => boolean = () => false
     private alive = true
+    template?: MemoEntry
+    fields: MemoField[] = []
+    context: () => Promise<{ values: Record<string, string>, check: () => Promise<boolean> }>
+    private verify: () => Promise<boolean>
+
+    async prepare (entry: MemoEntry): Promise<void> {
+        if (this.busy) { return }
+        this.busy = true
+        this.error = ''
+        try {
+            const template = { ...entry }
+            const fields = memoFields(template.value)
+            const { values, check } = await this.context()
+            if (!this.alive || !this.canSend()) { throw new Error('原终端已变化') }
+            for (const f of fields) {
+                if (!f.value && Object.prototype.hasOwnProperty.call(values, f.key)) { f.value = values[f.key] }
+            }
+            this.template = template
+            this.fields = fields
+            this.verify = check
+        } catch (e) { this.error = e.message } finally { this.busy = false }
+    }
+
+    get preview (): string {
+        try { return this.template ? expandMemo(this.template.value, this.fields) : '' } catch { return '' }
+    }
+
+    async insertTemplate (): Promise<void> {
+        if (!this.template || this.busy) { return }
+        this.busy = true
+        this.error = ''
+        try {
+            const value = expandMemo(this.template.value, this.fields)
+            if (!await this.verify() || !this.alive || !this.canSend()) { throw new Error('目标已变化，未插入') }
+            const entry = this.template
+            this.template = undefined
+            this.fields = []
+            this.use({ ...entry, value, kind: 'command', enter: false })
+        } catch (e) { this.error = e.message } finally { this.busy = false }
+    }
 
     constructor (
         public modal: NgbActiveModal,
@@ -98,6 +138,7 @@ export class MemoModalComponent implements OnDestroy {
     }
 
     use (entry: MemoEntry): void {
+        if (entry.kind === 'template') { void this.prepare(entry); return }
         this.error = ''
         try {
             if (!this.send(entry)) { throw new Error('The original terminal is no longer available.') }

@@ -248,7 +248,7 @@ export class ProjectsComponent implements OnDestroy {
                         const params = await this.profiles.newTabParametersForProfile(row.profile)
                         if (this.closed) { break }
                         if (!params || params.type !== SSHTabComponent) { throw new Error('无法创建 SSH 标签') }
-                        params.inputs = { ...params.inputs, pendingProject: view, projectMemos: [...p.memos],
+                        params.inputs = { ...params.inputs, pendingProject: view, projectName: p.name, projectMemos: [...p.memos],
                             terminalSchemeOverride: theme ? tmuxTerminalScheme(theme) : null }
                         t = this.app.openNewTab(params) as SSHTabComponent
                     } else {
@@ -261,6 +261,7 @@ export class ProjectsComponent implements OnDestroy {
                     if (!reconnect) {
                         if (this.closed || !sshTabs(this.app).includes(t)) { break }
                         if (row.tab) {
+                            t.projectName = p.name
                             t.projectMemos = [...p.memos]
                             t.terminalSchemeOverride = theme ? tmuxTerminalScheme(theme) : null
                             t.configure()

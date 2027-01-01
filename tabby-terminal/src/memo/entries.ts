@@ -1,7 +1,7 @@
 // This portable format deliberately has no access to profiles, vaults or the rest of config.
 export interface MemoEntry {
     title: string
-    kind: 'command'|'keys'
+    kind: 'command'|'keys'|'template'
     value: string
     enter: boolean
     shortcut: string
@@ -47,12 +47,47 @@ export function checkedEntries (items: unknown): MemoEntry[] {
         }
         const { title, kind, value, enter, shortcut } = item
         const entry = { title: title.trim(), kind, value, enter: kind === 'command' && enter, shortcut }
-        memoInput(entry)
+        if (kind === 'template') { memoFields(value) } else { memoInput(entry) }
         if (!validShortcut(shortcut)) { throw new Error('Use a modified letter, number, navigation key or F1–F24.') }
         if (shortcut && bindings.has(shortcut)) { throw new Error('Two memo entries use the same shortcut.') }
         bindings.add(shortcut)
         return entry
     })
+}
+
+export interface MemoField { key: string, value: string, options: string[], numeric: boolean }
+
+// Restrict placeholders to whole arguments. Never interpolate into shell quotes,
+// nested shell programs, command substitutions or redirections.
+export function memoFields (text: string): MemoField[] {
+    if (typeof text !== 'string' || !text.trim() || text.length > 4096 || controls.test(text)) { throw new Error('请输入单行模板') }
+    const fields = new Map<string, MemoField>()
+    const words = text.trim().split(/ +/)
+    if (!/^[a-zA-Z0-9_./+-]+$/.test(words[0])) { throw new Error('请以固定命令名开始') }
+    for (const word of words) {
+        if (/^[\p{L}\p{N}_./:@%+=,-]+$/u.test(word)) { continue }
+        const match = /^\{\{([\p{L}\p{N}_-]{1,40})(?::([^{}]{1,200}))?\}\}$/u.exec(word)
+        if (!match) { throw new Error('变量应为独立参数，例如 docker logs --tail {{行数:200}} {{容器}}') }
+        const [, key, spec = ''] = match
+        const options = spec.includes('|') ? spec.split('|') : []
+        if (options.some(v => !v)) { throw new Error('选项不能为空') }
+        if (!fields.has(key)) { fields.set(key, { key, value: options[0] ?? spec, options, numeric: /^\d+$/.test(spec) }) }
+    }
+    if (!fields.size || fields.size > 24) { throw new Error('每个模板需要 1–24 个参数') }
+    return [...fields.values()]
+}
+
+export function expandMemo (text: string, fields: MemoField[]): string {
+    const values = new Map<string, string>()
+    for (const field of memoFields(text)) {
+        const value = fields.find(f => f.key === field.key)?.value
+        if (!value || controls.test(value) || field.numeric && !/^\d+$/.test(value) ||
+            field.options.length && !field.options.includes(value)) { throw new Error('请检查参数：' + field.key) }
+        values.set(field.key, "'" + value.replace(/'/g, "'\\''") + "'")
+    }
+    const result = text.replace(/\{\{([^:{}]+)(?::[^{}]+)?\}\}/gu, (_, key) => values.get(key)!)
+    if (result.length > 4096) { throw new Error('展开后超过 4096 字符') }
+    return result
 }
 
 export function exportMemo (items: MemoEntry[]): string {

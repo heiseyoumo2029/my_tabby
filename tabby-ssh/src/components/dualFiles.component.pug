@@ -5,6 +5,14 @@
 .modal-body
     p(*ngIf='!sources.length') 请先打开 SSH 连接
     p(*ngIf='sources.length') 选择两侧已连接的标签，点击文件夹进入，拖到另一栏或点击箭头复制。以确认框中的目录为准，不移动源文件。
+    .d-flex.gap-2.mb-2.align-items-center.flex-wrap
+        small 本窗口并发
+        select.form-select.form-select-sm.w-auto(aria-label='总并发', [ngModel]='limits[0]', (ngModelChange)='setLimits($event,limits[1])')
+            option(*ngFor='let n of [1,2,3,4,5,6,7,8]', [ngValue]='n') {{n}}
+        small 每主机上限
+        select.form-select.form-select-sm.w-auto(aria-label='每主机并发', [ngModel]='limits[1]', (ngModelChange)='setLimits(limits[0],$event)')
+            option(*ngFor='let n of [1,2,3,4,5,6,7,8]', [ngValue]='n') {{n}}
+        small 暂停在下一个传输边界释放名额，继续时重新排队。
     .panels
         .panel(*ngFor='let side of sides; index as i', (dragover)='$event.preventDefault()', (drop)='drop($event,side)', [class.drop]='dragging && dragging.from !== side')
             select.form-select.form-select-sm(aria-label='选择连接', [ngModel]='side.src', (ngModelChange)='change(side,$event)', [disabled]='busy')
@@ -16,10 +24,12 @@
                 button.btn.btn-secondary(type='button', (click)='load(side,side.input)', [disabled]='busy || !side.src') 进入
             .text-break {{side.path}}
             small.text-warning.text-break {{side.error}}
-            .entries
+            .entries(#viewport, (scroll)='windowFiles(side,viewport)')
                 p(*ngIf='side.loading') 加载中…
-                .entry(*ngFor='let f of side.files', [attr.draggable]='!f.isSymlink && !busy', (dragstart)='drag($event,side,f)', (dragend)='dragging = undefined')
+                div([style.height.px]='side.offset * 40')
+                .entry(*ngFor='let f of side.visible', [title]='f.name', [attr.draggable]='!f.isSymlink && !busy', (dragstart)='drag($event,side,f)', (dragend)='dragging = undefined')
                     button.btn.btn-sm.btn-link(type='button', *ngIf='f.isDirectory', (click)='load(side,f.fullPath)', [disabled]='busy || f.isSymlink') 📁 {{f.name}}
                     span(*ngIf='!f.isDirectory') {{f.name}}
                     button.btn.btn-sm.btn-secondary(type='button', title='复制到另一栏', [disabled]='busy || f.isSymlink || side.loading || sides[1-i].loading || !sides[1-i].sftp', (click)='copy(side,f)') {{i ? "←" : "→"}}
+                div([style.height.px]='(side.files.length - side.offset - side.visible.length) * 40')
     .mt-2.text-break(role='status') {{busy ? "处理中，可在文件传输面板查看进度" : message}}

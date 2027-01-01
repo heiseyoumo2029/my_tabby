@@ -23,7 +23,7 @@ class SplitTabComponent {
 const modalMember = name => method('tabby-ssh/src/components/sftpTransferDestinationModal.component.ts', 'SFTPTransferDestinationModalComponent', name)
 const closeFromButton = method('tabby-core/src/components/tabHeader.component.ts', 'TabHeaderComponent', 'closeFromButton')
 const terminalMouse = method('tabby-terminal/src/api/baseTerminalTab.component.ts', 'BaseTerminalTabComponent', 'attachTermContainerHandlers')
-const panelMethods = ['history', 'cursor', 'documents', 'selectDocument', 'closeDocument', 'navigate', 'showLocation', 'stepHistory', 'backToFiles',
+const panelMethods = ['followDirectory', 'followMode', 'setFollow', 'canFollow', 'followStates', 'history', 'cursor', 'documents', 'selectDocument', 'closeDocument', 'navigate', 'showLocation', 'stepHistory', 'backToFiles',
     'canGoForward', 'canGoBack', 'close'].map(name => method('tabby-ssh/src/components/sftpPanel.component.ts', 'SFTPPanelComponent', name)).join('\n')
 const program = `class Copy { ${copy} ${focus} ${finish} } class Header { ${closeFromButton} } class Panel { ${panelMethods} }
 class TerminalMouse { ${terminalMouse} }
@@ -256,6 +256,37 @@ async function main () {
     assert.equal(panel.path, '/b')
     await panel.navigate('/new')
     assert.equal(panel.canGoForward, false, 'a new destination drops the old forward branch')
+    Object.assign(panel, { editingPath: null, ngbModal: { hasOpenModals: () => false }, tmuxSelectedPaneChange: {emit () {} } })
+    panel.host.nativeElement.querySelector = () => null
+    panel.setFollow('cwd')
+    let reads = 0
+    panel.sftp.readdir = async () => { reads++; return [] }
+    await panel.followDirectory('a', '/logs', () => true)
+    await panel.followDirectory('a', '/logs', () => true)
+    assert.equal(reads, 1)
+    await panel.navigate('/manual')
+    await panel.followDirectory('a', '/logs', () => true)
+    assert.equal(panel.path, '/manual')
+    assert.equal(panel.followPaused, true)
+    panel.setFollow('pane')
+    await panel.followDirectory('a', '/logs', () => true)
+    await panel.navigate('/manual')
+    await panel.followDirectory('a', '/other', () => true)
+    assert.equal(panel.path, '/manual')
+    await panel.followDirectory('b', '/new', () => true)
+    assert.equal(panel.path, '/new')
+    await panel.followDirectory('a', '/other', () => true)
+    assert.equal(panel.path, '/manual')
+    panel.preview = file
+    await panel.followDirectory('b', '/logs', () => true)
+    assert.equal(panel.preview, file)
+    panel.preview = null
+    panel.setFollow('cwd')
+    let live = true
+    const stale = panel.followDirectory('b', '/slow', () => live)
+    live = false
+    await stale
+    assert.equal(panel.path, '/manual')
     let closes = 0
     panel.closed = { emit () { closes++ } }
     panel.close()

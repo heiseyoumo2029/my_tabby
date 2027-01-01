@@ -104,6 +104,17 @@ module.exports = async function checkWorkbench () {
     const tab = { hasFocus: true, terminalInputEnabled: true, composerDraft: '第一行\n**第二行**', session: { shell: {}, open: true },
         sshSession: { open: true, workbench: async () => ({ focus, guard: 'fixed' }) }, profile: { options: { host: 'example.invalid' } },
         sendInput: s => output.push(s) }
+    const reader = open('ssh-pane-reader', { tab: { ...tab, sshSession: { open: true,
+        workbench: async () => ({ focus, captured: window.nodeRequire('buffer').Buffer.from('中文输出\\n<svg onload=x>').toString('base64') }) } } })
+    try {
+        await flush()
+        const root = document.querySelector('ssh-pane-reader')
+        check(root.querySelector('textarea').value.includes('中文输出') && !root.querySelector('svg'), 'Unsafe or missing pane text')
+        reader.componentInstance.query = '中文'
+        click(root, '下一个')
+        check(root.querySelector('textarea').selectionEnd === 2, 'Pane search failed')
+    } finally { reader.close() }
+    await flush()
     const editor = open('ssh-composer', { tab })
     try {
         await flush()

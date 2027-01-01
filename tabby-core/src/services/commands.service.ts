@@ -99,7 +99,7 @@ export class CommandService {
         const tab = this.app.activeTab
         if (tab instanceof SplitTabComponent) {
             context.tab = tab.getFocusedTab() ?? undefined
-        }
+        } else { context.tab = tab ?? undefined }
         const commands = await this.getCommands(context)
         return this.selector.show(
             this.translate.instant('Commands'),

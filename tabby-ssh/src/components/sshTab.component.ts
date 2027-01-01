@@ -4,8 +4,10 @@ import { FileRef, pathLinks, resolveFileRef } from '../session/pathLinks'
 import { previewType } from '../session/filePreview'
 import { documentCandidates, DocumentKind, remoteDocumentPath } from '../session/recentDocument'
 import { DocumentPickerComponent } from './documentPicker.component'
+import { PaneReaderComponent } from './paneReader.component'
 import { SSHComposerComponent } from './sshComposer.component'
 import type { SFTPFile, SFTPSession } from '../session/sftp'
+import { TaskInbox, WorkPane, WorkSnapshot } from '../session/workbench'
 import { PaneAttention } from '../session/paneAttention'
 import { randomBytes } from 'crypto'
 import * as russh from 'russh'
@@ -61,6 +63,23 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         const hidden = this.config.store.ssh.toolbarHidden
         return Array.isArray(hidden) && hidden.includes(key)
     }
+    readonly paneVisits = new Map<string, number>()
+    private lastPanel?: { snapshot: WorkSnapshot, time: number, socket: string, exe: string }
+    get cachedPanel (): WorkSnapshot|undefined {
+        const saved = this.lastPanel
+        return saved && saved.socket === this.tmuxSocketPath && saved.exe === this.tmuxExecutablePath &&
+            Date.now() - saved.time < 30000 ? saved.snapshot : undefined
+    }
+    rememberPanel (snapshot: WorkSnapshot): void {
+        this.lastPanel = { snapshot, time: Date.now(), socket: this.tmuxSocketPath, exe: this.tmuxExecutablePath }
+        if (this.hasFocus) { this.recordVisit(snapshot.panes.find(p => p.active)) }
+    }
+    recordVisit (pane?: WorkPane): void {
+        const id = pane?.id || ''
+        this.paneVisits.delete(id)
+        this.paneVisits.set(id, Date.now())
+        if (this.paneVisits.size > 64) { this.paneVisits.delete(this.paneVisits.keys().next().value!) }
+    }
     workStatus = ''
     workPath = ''
     private statusBusy = false
@@ -100,6 +119,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             this.documentGeneration++
             this.quickDocument = null
             this.recentDirectories = []
+            this.paneVisits.clear()
+            this.lastPanel = undefined
             this.frontend?.forgetRemoteDrag()
             this.workStatus = ''
             this.workPath = ''
@@ -153,6 +174,9 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                         void this.uploadClipboardImage()
                     }
                     break
+                case 'ssh-capture':
+                    queueMicrotask(() => { if (this.hasFocus) { this.openPaneReader() } })
+                    break
                 case 'ssh-tmux-copy':
                     if (!this.fileLayout && !this.ngbModal.hasOpenModals()) { void this.copyTmuxBuffer() }
                     break
@@ -195,6 +219,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             if (!this.disposed) { this.installPathLinks() }
         })
         super.ngOnInit()
+        this.subscribeUntilDestroyed(this.focused$, () => this.recordVisit())
         this.subscribeUntilDestroyed(this.blurred$, () => {
             this.documentGeneration++
             this.inputGeneration++
@@ -209,6 +234,11 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         })
         this.subscribeUntilDestroyed(merge(this.focused$, this.config.changed$, this.sessionChanged$, interval(10000)).pipe(debounceTime(300)), () => {
             void this.refreshStatus()
+        })
+        this.subscribeUntilDestroyed(interval(2500), () => {
+            if (this.hasFocus && !document.hidden && this.splitLayout && !this.terminalZoom && this.filePanel?.canFollow) {
+                void this.refreshStatus()
+            }
         })
         this.destroyed$.subscribe(() => {
             this.stopWatching()
@@ -230,12 +260,27 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             this.setTitle(this.lastTitle)
         }
         const ssh = this.sshSession, shell = this.session?.shell
-        if ((!format && !settings.statusBar) || !this.hasFocus || document.hidden || !shell || !ssh?.open || this.statusBusy) { return }
+        const panel = this.filePanel
+        const follow = this.splitLayout && !this.terminalZoom && panel?.canFollow
+        if ((!format && !settings.statusBar && !follow && !settings.paneRecents) || !this.hasFocus || document.hidden || !shell || !ssh?.open || this.statusBusy) { return }
         this.statusBusy = true
         try {
-            const snapshot = settings.workbenchEnabled ? await ssh.workbench(shell, this.tmuxSocketPath, this.tmuxExecutablePath, 'status').catch(() => null) : null
+            const socket = this.tmuxSocketPath, exe = this.tmuxExecutablePath
+            const snapshot = settings.workbenchEnabled || follow ? await ssh.panelSnapshot(shell, socket, exe, 'status').catch(() => null) : null
+            if (socket !== this.tmuxSocketPath || exe !== this.tmuxExecutablePath) { return }
             if (this.disposed || this.session?.shell !== shell || this.sshSession !== ssh || !this.hasFocus) { return }
             const active = snapshot?.panes.find(p => p.active)
+            if (active && settings.paneRecents) { this.recordVisit(active) }
+            if (follow && panel) {
+                const current = () => this.filePanel === panel && !this.disposed && this.hasFocus && this.session?.shell === shell &&
+                    this.sshSession === ssh && this.splitLayout && !this.terminalZoom && !document.hidden &&
+                    socket === this.tmuxSocketPath && exe === this.tmuxExecutablePath
+                if (current()) {
+                    const reported = snapshot?.path || (!snapshot && this.session?.supportsWorkingDirectory() ?
+                        await this.session.getWorkingDirectory().catch(() => null) : null)
+                    if (current()) { void panel.followDirectory(snapshot?.focus || 'ssh', reported || '', current) }
+                }
+            }
             this.workPath = snapshot?.path || ''
             this.workStatus = active ? active.session + ':' + active.index + ' · ' + active.command : ''
             const parts = {
@@ -413,6 +458,16 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         return session
     }
 
+    openPaneReader (pane = ''): void {
+        if (this.disposed || this.activeKIPrompt || !this.session?.open || this.ngbModal.hasOpenModals()) { return }
+        const modal = this.ngbModal.open(PaneReaderComponent, { size: 'xl' })
+        modal.componentInstance.tab = this
+        modal.componentInstance.pane = pane
+        modal.hidden.subscribe(() => {
+            if (!this.disposed && this.hasFocus && !this.fileLayout && !this.ngbModal.hasOpenModals()) { this.focusPathTerminal() }
+        })
+    }
+
     composerDraft = ''
 
     openComposer (): void {
@@ -494,6 +549,23 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     @ViewChild('files') filePanel?: SFTPPanelComponent
     pendingProject?: ProjectEntry
     projectMemos: string[] = []
+    projectName = ''
+    async memoContext (): Promise<{ values: Record<string,string>, check: () => Promise<boolean> }> {
+        const ssh = this.sshSession, shell = this.session?.shell
+        const socket = this.tmuxSocketPath, exe = this.tmuxExecutablePath
+        if (!ssh || !shell || !this.terminalInputEnabled) { throw new Error('终端不可用') }
+        const identify = async () => {
+            if (this.sshSession !== ssh || shell !== this.session?.shell || socket !== this.tmuxSocketPath ||
+                exe !== this.tmuxExecutablePath || !this.terminalInputEnabled) { throw new Error('目标已变化') }
+            const info = await ssh.workbench(shell, socket, exe, 'focus')
+            return info.focus + ':' + (info.guard || '')
+        }
+        const id = await identify()
+        const cwd = await this.resolveCurrentWorkingDirectory().catch(() => null)
+        const opt = this.profile.options
+        return { values: { host: opt.host, port: String(opt.port || 22), user: ssh.authUsername || opt.user || '',
+            cwd: cwd || '', project: this.projectName }, check: async () => id === await identify() }
+    }
     quickDocument: { file: SFTPFile, sftp: SFTPSession, line?: number, documents?: PanelLocation[] }|null = null
 
     async restoreProject (entry: ProjectEntry): Promise<void> {
@@ -610,7 +682,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     }
 
     readonly watches = new Map<string, {
-        started: number, pinned: boolean, remark: string, finished?: boolean
+        inbox: TaskInbox, started: number, pinned: boolean, remark: string, finished?: boolean
         muted: boolean, note: string, inspectPrompt: boolean, waiting: boolean, bell: () => void
         attached: () => boolean, tracker: PaneAttention, notify: (note: string) => void
     }>()
@@ -646,7 +718,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             if (!attached() || this.watches.has(id)) { return }
             if (this.watches.size >= 8) { throw new Error('一个标签最多同时关注 8 个窗格') }
             const tracker = new PaneAttention(id, Date.now())
-            const watch = { muted: false, note: '', inspectPrompt: false, waiting: false, started: Date.now(),
+            const watch = { inbox: new TaskInbox(), muted: false, note: '', inspectPrompt: false, waiting: false, started: Date.now(),
                 pinned: false, remark: '', finished: undefined as boolean|undefined,
                 bell: () => notify('当前 tmux 客户端响铃'), attached, tracker, notify: (note: string) => notify(note) }
             this.watches.set(id, watch)
@@ -667,7 +739,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             const notify = (note: string) => {
                 if (!valid()) { return }
                 watch.note = note
-                if (watch.muted || (this.attention && note.includes('安静'))) { return }
+                watch.inbox.record(note)
+                if (watch.inbox.snoozeUntil > Date.now() || watch.muted || (this.attention && note.includes('安静'))) { return }
                 this.zone.run(() => {
                     const label = this.profile.options.host + ' · ' + (watch.remark || id.split(':')[3]) + ' · ' + note
                     this.attentionId = id
@@ -736,6 +809,10 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                 try {
                     const note = watch.tracker.sample(sample?.line ?? '', Date.now())
                     if (note) { watch.notify(note) }
+                    if (watch.inbox.snoozeUntil && watch.inbox.pending()) {
+                        watch.inbox.snoozeUntil = 0
+                        watch.notify('稍后提醒：' + (watch.note || '待查看').replace(/^稍后提醒：/, ''))
+                    }
                 } catch {
                     this.stopWatching(id)
                     if (!watch.muted) { this.notifications.notice('关注结束：窗格已关闭或身份变化') }
