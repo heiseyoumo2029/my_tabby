@@ -1,6 +1,6 @@
 import { Component, OnDestroy } from '@angular/core'
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
-import { AppService, BaseTabComponent, SplitContainer, SplitTabComponent, TabsService, ConfigService, HotkeysService, PlatformService, ProfilesService } from 'tabby-core'
+import { AppService, NewTabParameters, BaseTabComponent, SplitContainer, SplitTabComponent, TabsService, ConfigService, HotkeysService, PlatformService, ProfilesService } from 'tabby-core'
 import { checkedProjects, Geometry, endpoint, Project, ProjectEntry, projectEntry } from '../session/projects'
 import { sshTabs } from './dualFiles.component'
 import { SSHTabComponent } from './sshTab.component'
@@ -259,7 +259,7 @@ export class ProjectsComponent implements OnDestroy {
                 buttons:['取消','新开快照'], defaultId:0,cancelId:0})
             if (this.closed || answer.response !== 1) { return }
             const theme = tmuxThemes.find(t => t.id === p.theme)
-            const params = []
+            const params: NewTabParameters<BaseTabComponent>[] = []
             for (const {entry,profile} of targets) {
                 const item = await this.profiles.newTabParametersForProfile(profile)
                 if (!item || item.type !== SSHTabComponent || this.closed || this.profile(entry.profile) !== profile ||

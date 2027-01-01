@@ -96,8 +96,63 @@ type Request = { path: string } & ({ op: 'read' } | { op: 'replace', digest: str
     { op: 'log', offset: number, limit?: number })
 interface FileResult { data: string, digest: string, token: string, backup: string, id: string, size: number, offset: number, mtime: string }
 
+export interface HostSample {
+    cpu: number
+    memory: number
+    disk: number
+    load: number
+    uptime: number
+    received: number
+    sent: number
+    elapsed: number
+}
+
+const statsProgram = String.raw`
+import os, time, sys, json
+sys.stdin.buffer.readline(128)
+def read(path):
+    with open('/proc/' + path,'r',encoding='ascii',errors='replace') as f:
+        return f.read(65536)
+def cpu():
+    fields = [int(x) for x in read('stat').splitlines()[0].split()[1:9]]
+    return sum(fields), fields[3] + fields[4]
+try:
+    total, idle = cpu()
+    mem = {r.split(':')[0]:int(r.split()[1]) for r in read('meminfo').splitlines() if ':' in r}
+    disk = os.statvfs('/')
+    rx = tx = 0
+    for line in read('net/dev').splitlines()[2:]:
+        interface, fields = line.rsplit(':',1)
+        if interface.strip() == 'lo': continue
+        rx += int(fields.split()[0])
+        tx += int(fields.split()[8])
+    time.sleep(.15)
+    after, now_idle = cpu()
+    fraction = min(1,max(0,1-(now_idle-idle)/max(1,after-total)))
+    reply = dict(cpu=round(100*fraction,1), memory=round(100*(1-mem['MemAvailable']/mem['MemTotal']),1),
+        disk=round(100*(1-disk.f_bfree/disk.f_blocks),1), uptime=int(float(read('uptime').split()[0])),
+        load=os.getloadavg()[0], received=rx, sent=tx)
+except Exception:
+    reply = dict(error='需要 Linux /proc 和可用的根文件系统')
+print('TABBY_FILE:' + json.dumps(reply))
+`
+
+export async function readHostSample (ssh: AuthenticatedSSHClient): Promise<HostSample> {
+    const start = Date.now()
+    const m = await exchange(ssh, { op:'sample' }, statsProgram)
+    if (![m.cpu,m.memory,m.disk].every(n => Number.isFinite(n) && n >= 0 && n <= 100) ||
+        ![m.received,m.sent,m.uptime].every(n => Number.isSafeInteger(n) && n >= 0) ||
+        !Number.isFinite(m.load) || m.load < 0) { throw new Error('主机指标格式无效') }
+    return { cpu:m.cpu, memory:m.memory, disk:m.disk, uptime:m.uptime, load:m.load,
+        received:m.received, sent:m.sent, elapsed:Math.max(0,Date.now()-start) }
+}
+
 export async function remoteFile (ssh: AuthenticatedSSHClient, request: Request): Promise<FileResult> {
     if (!request.path.startsWith('/') || /[\x00-\x1f]/.test(request.path)) { throw new Error('文件绝对路径无效') }
+    return exchange(ssh, request, program)
+}
+
+async function exchange (ssh: AuthenticatedSSHClient, request: Request|{ op:'sample' }, script: string): Promise<any> {
     let channel: Channel|undefined, timer: ReturnType<typeof setTimeout>|undefined
     const subs: { unsubscribe (): void }[] = []
     let stopped = false
@@ -110,12 +165,12 @@ export async function remoteFile (ssh: AuthenticatedSSHClient, request: Request)
         const response = new Promise<void>((resolve, reject) => {
             subs.push(ch.data$.subscribe(bytes => {
                 length += bytes.length
-                if (length > 1024 * 1024) { reject(new Error('文件响应过大')); return }
+                if (length > (request.op === 'sample' ? 8192 : 1024 * 1024)) { reject(new Error('文件响应过大')); return }
                 parts.push(Buffer.from(bytes))
             }), ch.eof$.subscribe(() => resolve()), ch.closed$.subscribe(() => resolve()))
         })
         const payload = Buffer.from(JSON.stringify(request) + '\n')
-        const code = 'import base64;exec(base64.b64decode("' + Buffer.from(program).toString('base64') + '"))'
+        const code = 'import base64;exec(base64.b64decode("' + Buffer.from(script).toString('base64') + '"))'
         const send = async () => {
             await ch.requestExec(shellQuote.quote(['python3','-I','-c',code]))
             for (let pos = 0; pos < payload.length; pos += 32768) {
@@ -128,6 +183,7 @@ export async function remoteFile (ssh: AuthenticatedSSHClient, request: Request)
         if (!line) { throw new Error('需要 Linux Python 3 和 SSH exec，且 SFTP 与终端路径一致') }
         const info = JSON.parse(line.slice(11))
         if (info.error) { throw new Error(String(info.error)) }
+        if (request.op === 'sample') { return info }
         if ((request.op === 'read' || request.op === 'log') && typeof info.data !== 'string') { throw new Error('文件响应无效') }
         if (request.op === 'log') {
             if (!Number.isSafeInteger(info.offset) || info.offset < 0 || !Number.isSafeInteger(info.size) ||
@@ -137,7 +193,7 @@ export async function remoteFile (ssh: AuthenticatedSSHClient, request: Request)
     }
     try {
         return await Promise.race([operation(), new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error('文件操作超时，保存结果请重新核对')), 30000)
+            timer = setTimeout(() => reject(new Error(request.op === 'sample' ? '主机采样超时' : '文件操作超时，保存结果请重新核对')), request.op === 'sample' ? 8000 : 30000)
         })])
     } finally {
         stopped = true

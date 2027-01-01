@@ -22,6 +22,10 @@ export class SFTPContextMenu extends TabContextMenuItemProvider {
             return []
         }
         const items = [{
+            label: '命令与输出…', click: () => tab.openJournal(),
+        }, {
+            label: tab.keepAwake ? '跟随后台休眠设置' : '此标签不休眠', click: () => tab.toggleKeepAwake(),
+        }, {
             label: '将终端选区加入草稿上下文', click: () => tab.addSelection(),
         }, {
             label: '阅读 / 复制 tmux 历史…', click: () => tab.openPaneReader(),

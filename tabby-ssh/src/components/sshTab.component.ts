@@ -103,6 +103,9 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     enableToolbar = true
     activeKIPrompt: KeyboardInteractivePrompt|null = null
     private connectingSSH = false
+    sleeping = false
+    keepAwake = false
+    private sleepTimer?: ReturnType<typeof setTimeout>
     private disposed = false
     private fitting = false
     copyingPath = false
@@ -228,6 +231,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             if (!this.disposed) { this.installPathLinks() }
         })
         super.ngOnInit()
+        this.subscribeUntilDestroyed(merge(this.visibility$, this.config.changed$, this.focused$), () => this.planSleep())
         this.subscribeUntilDestroyed(this.focused$, () => this.recordVisit())
         this.subscribeUntilDestroyed(this.blurred$, () => {
             this.documentGeneration++
@@ -250,10 +254,33 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             }
         })
         this.destroyed$.subscribe(() => {
+            clearTimeout(this.sleepTimer)
             this.stopWatching()
             this.disposed = true
             if (this.session && !this.session.open) { void this.session.destroy() }
         })
+    }
+
+    toggleKeepAwake (): void {
+        this.keepAwake = !this.keepAwake
+        this.planSleep()
+    }
+
+    private planSleep (): void {
+        const awake = () => !this.config.store.ssh.sleepInactive || this.keepAwake || this.visibility.value || this.hasFocus
+        if (awake()) {
+            clearTimeout(this.sleepTimer)
+            this.sleepTimer = undefined
+            this.sleeping = false
+            return
+        }
+        if (this.sleeping || this.sleepTimer) { return }
+        this.sleepTimer = setTimeout(() => {
+            this.sleepTimer = undefined
+            if (this.disposed || awake()) { return }
+            this.sleeping = true
+            if (this.frontend instanceof XTermFrontend) { this.frontend.releaseHiddenRenderer() }
+        }, 120000)
     }
 
     setTitle (title: string): void {
@@ -890,7 +917,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         } finally {
             this.pollingWatches = false
             const delay = this.watchFailures ? Math.min(60000, 5000 * 2 ** this.watchFailures) :
-                document.hidden ? 30000 : this.hasFocus ? 5000 : 10000
+                this.sleeping || document.hidden ? 30000 : this.hasFocus ? 5000 : 10000
             this.scheduleWatches(this.watchAgain ? 80 : delay)
             this.watchAgain = false
         }

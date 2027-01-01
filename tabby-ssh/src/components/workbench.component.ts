@@ -3,6 +3,7 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { AppService, ConfigService, HotkeysService, ProfilesService, SplitTabComponent, ToolbarButton, ToolbarButtonProvider } from 'tabby-core'
 import { SSHTabComponent } from './sshTab.component'
 import { ProjectsComponent } from './projects.component'
+import { HostOverviewComponent } from './hostOverview.component'
 import { DualFilesComponent } from './dualFiles.component'
 import { taskLabel, workMatches, WorkAction, WorkPane } from '../session/workbench'
 
@@ -38,7 +39,7 @@ export class WorkbenchToolbar extends ToolbarButtonProvider {
                 queueMicrotask(() => this.open(id === 'ssh-recent' ? 'recent' : 'tasks', id))
                 return
             }
-            if (id === 'ssh-projects' || id === 'ssh-dual') {
+            if (id === 'ssh-projects' || id === 'ssh-dual' || id === 'ssh-hosts') {
                 queueMicrotask(() => this.tool(id))
                 return
             }
@@ -69,7 +70,7 @@ export class WorkbenchToolbar extends ToolbarButtonProvider {
 
     tool (id: string): void {
         if (this.dialogs.hasOpenModals()) { return }
-        this.dialogs.open(id === 'ssh-projects' ? ProjectsComponent : DualFilesComponent, { size: 'xl' })
+        this.dialogs.open(id === 'ssh-projects' ? ProjectsComponent : id === 'ssh-hosts' ? HostOverviewComponent : DualFilesComponent, { size: 'xl' })
     }
 
     open (view: View, shortcut = ''): void {
@@ -81,7 +82,7 @@ export class WorkbenchToolbar extends ToolbarButtonProvider {
                     if (id.reader.session === id.session) { id.reader.openPaneReader(id.pane) }
                 })
             }
-            if (id === 'ssh-projects' || id === 'ssh-dual') { ref.hidden.subscribe(() => this.tool(id)) }
+            if (id === 'ssh-projects' || id === 'ssh-dual' || id === 'ssh-hosts') { ref.hidden.subscribe(() => this.tool(id)) }
         })
         ref.componentInstance.shortcut = shortcut
         ref.componentInstance.view = view
@@ -171,6 +172,7 @@ export class WorkbenchComponent implements OnDestroy {
     private releaseRecent = (e: KeyboardEvent) => {
         if (this.recentHeld && ['Control','Alt'].includes(e.key)) {
             this.stopCycling()
+            this.recentSelected = !!this.rows[this.cursor]
             this.releasePending = true
             this.advance()
         }
@@ -214,10 +216,12 @@ export class WorkbenchComponent implements OnDestroy {
     async refresh (): Promise<void> {
         if (this.loading || this.stopped || this.pending || this.busy) { return }
         clearTimeout(this.timer)
-        if (!this.queryRemote) { this.rebuild(); this.advance(); return }
+        // An explicit next-task request may refresh already watched connections only.
+        const watchedOnly = !this.queryRemote && this.chooseNext
+        if (!this.queryRemote && !watchedOnly) { this.rebuild(); this.advance(); return }
         this.loading = true
         this.rebuild()
-        const queue = [...this.sources]
+        const queue = watchedOnly ? this.sources.filter(s => s.tab.watching) : [...this.sources]
         const worker = async () => {
             while (queue.length && !this.stopped) {
                 const s = queue.shift()!

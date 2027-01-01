@@ -44,6 +44,7 @@ class FolderFileDownload extends FileDownload {
     styleUrls: ['./sftpPanel.component.scss'],
 })
 export class SFTPPanelComponent {
+    @Input() sleeping = false
     @Input() basket?: ContextBasket
     @Input() layout: WorkspaceLayout = 'split'
     @Output() layoutChange = new EventEmitter<WorkspaceLayout>()

@@ -733,11 +733,20 @@ export class XTermFrontend extends Frontend {
         }
     }
 
+    // Only release the renderer; xterm and the stream/scrollback remain live.
+    releaseHiddenRenderer (): void {
+        if (!this.webGLAddon || this.element?.offsetParent || this.pendingRendererRecovery) { return }
+        const addon = this.webGLAddon
+        this.webGLAddon = undefined
+        this.rendererRecoveryAttempts = 0
+        addon.dispose()
+    }
+
     private attachWebGLAddon (): void {
         const addon = new WebglAddon()
         // xterm fires this when the GPU drops the canvas context (driver reset,
         // backgrounded app, too many live contexts).
-        addon.onContextLoss(() => this.onWebGLContextLoss())
+        addon.onContextLoss(() => { if (this.webGLAddon === addon) { this.onWebGLContextLoss() } })
         this.xterm.loadAddon(addon)
         this.webGLAddon = addon
     }

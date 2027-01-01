@@ -9,6 +9,7 @@
         button.btn.btn-sm(type='button', [class.btn-primary]='view === "tasks"', (click)='mode("tasks")', [disabled]='busy') AI 任务
         button.btn.btn-sm.btn-secondary(type='button', (click)='modal.close("ssh-projects")', [disabled]='busy') 项目分组
         button.btn.btn-sm.btn-secondary(type='button', (click)='modal.close("ssh-dual")', [disabled]='busy') 双栏文件
+        button.btn.btn-sm.btn-secondary(type='button', (click)='modal.close("ssh-hosts")', [disabled]='busy') 主机概览
         button.btn.btn-sm.btn-secondary.ms-auto(type='button', (click)='queryRemote = true; refresh()', [disabled]='loading || busy || !!pending') {{loading ? "读取中…" : queryRemote ? "刷新" : "本次加载 tmux"}}
     input.form-control.mb-2(ngbAutofocus, aria-label='搜索 SSH 和 tmux', placeholder='服务器、会话、窗口编号、进程或目录 · ↑ ↓ 选择，Enter 跳转', [(ngModel)]='query', (ngModelChange)='rebuild(true)', (keydown)='navigate($event)', [disabled]='busy || !!pending')
     small.d-block.mb-2(*ngIf='view === "recent"') 最近访问优先，其余按连接排列。按住 Ctrl+Alt 连按 U 轮换，松开选择；切换远端窗格仍需确认。

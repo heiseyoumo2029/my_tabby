@@ -1,3 +1,4 @@
+import { HostOverviewComponent } from './components/hostOverview.component'
 import { CommandJournalComponent } from './components/commandJournal.component'
 import { WorkbenchCommands } from './workbenchCommands'
 import { LogReaderComponent } from './components/logReader.component'
@@ -70,6 +71,7 @@ import { SFTPTransferDestinationModalComponent } from './components/sftpTransfer
     ],
     declarations: [
         ThemePickerComponent,
+        HostOverviewComponent,
         CommandJournalComponent,
         WorkbenchComponent,
         PaneReaderComponent,

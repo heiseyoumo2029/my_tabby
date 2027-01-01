@@ -1,7 +1,7 @@
 export type Bindings = Record<string, (string|string[])[]>
 export const baseKeys: Bindings = {
     'ssh-recent': ['Ctrl-Alt-U'], 'ssh-next-task': ['Ctrl-Alt-N'],
-    'ssh-capture': ['Ctrl-Alt-H'], 'ssh-journal': ['Ctrl-Alt-Y'],
+    'ssh-capture': ['Ctrl-Alt-H'], 'ssh-journal': ['Ctrl-Alt-Y'], 'ssh-hosts': ['Ctrl-Alt-G'],
     'ssh-jump': ['Ctrl-P'], 'ssh-tmux-tree': ['Ctrl-Alt-P'], 'ssh-tasks': ['Ctrl-Alt-J'],
     'ssh-compose': ['Ctrl-Alt-E'], 'ssh-projects': ['Ctrl-Alt-W'], 'ssh-dual': ['Ctrl-Alt-D'],
     'ssh-zoom': ['Ctrl-Alt-Z'], 'ssh-read-markdown': ['Ctrl-Alt-M'], 'ssh-read-pdf': ['Ctrl-Alt-R'],

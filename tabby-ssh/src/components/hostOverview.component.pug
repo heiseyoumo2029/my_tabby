@@ -1,0 +1,30 @@
+.modal-header
+    h4.modal-title 主机概览
+    button.btn.btn-link(type='button', (click)='modal.close()', aria-label='关闭') ×
+.modal-body
+    small 仅采样勾选的 Linux 连接，复用 SSH exec、Python 3 和 /proc，不安装服务。关闭即停止；窗口隐藏暂停。CPU 为短时采样，耗时包含远端执行时间。
+    .d-flex.align-items-center.gap-2.flex-wrap.my-2
+        button.btn.btn-primary((click)='refresh()', [disabled]='busy') {{busy ? "采样中…" : "采样一次"}}
+        button.btn.btn-link((click)='selectAll(true)') 全选
+        button.btn.btn-link((click)='selectAll(false)') 取消全选
+        select.form-select.w-auto([(ngModel)]='seconds', (ngModelChange)='schedule()', aria-label='定时采样')
+            option([ngValue]='0') 手动
+            option(*ngFor='let n of [15,30,60]', [ngValue]='n') 每 {{n}} 秒
+        label.ms-auto 高亮阈值 {{threshold}}%
+        input(type='range', min='50', max='100', [(ngModel)]='threshold', aria-label='高亮阈值')
+    .hosts
+        p(*ngIf='!hosts.length') 没有已连接的 SSH 标签。
+        .host(*ngFor='let h of hosts')
+            label.text-break
+                input.me-1(type='checkbox', [(ngModel)]='h.selected')
+                | {{h.label}} · {{h.tabs.length}} 个终端
+            button.btn.btn-sm.btn-link((click)='locate(h)') 定位
+            .text-warning(*ngIf='h.error') {{h.error}}
+            .metrics(*ngIf='h.sample as m')
+                strong([class.text-warning]='m.cpu >= threshold') CPU {{m.cpu}}%
+                strong([class.text-warning]='m.memory >= threshold') 内存 {{m.memory}}%
+                strong([class.text-warning]='m.disk >= threshold') 磁盘 / {{m.disk}}%
+                span 负载 {{m.load | number:"1.0-2"}}
+                span 运行 {{m.uptime / 3600 | number:"1.1-1"}} h
+                span {{h.rate}}
+                small {{h.time | date:"HH:mm:ss"}} · 耗时 {{m.elapsed}} ms

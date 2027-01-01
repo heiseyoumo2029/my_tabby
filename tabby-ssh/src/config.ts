@@ -9,6 +9,7 @@ export class SSHConfigProvider extends ConfigProvider {
             warnOnClose: false,
             workbenchEnabled: true,
             paneRecents: false,
+            sleepInactive: false,
             taskNotifications: false,
             tmuxDragCopy: true,
             toolbarMode: 'auto',

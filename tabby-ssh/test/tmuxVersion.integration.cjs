@@ -68,6 +68,9 @@ async function main () {
         Function('exports','require',ts.transpileModule(fs.readFileSync('tabby-ssh/src/session/remoteFiles.ts','utf8'), {
             compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
         }).outputText)(filesApi, require)
+        const metrics = await filesApi.readHostSample(connection)
+        assert(metrics.elapsed >= 130 && metrics.uptime > 0)
+        for (const field of ['cpu','memory','disk']) { assert(metrics[field] >= 0 && metrics[field] <= 100) }
         const txt = path.join(first, "编辑 ' test.md")
         const original = Buffer.from('\ufeffa\r\nb\r\n')
         fs.writeFileSync(txt, original, {mode:0o640})

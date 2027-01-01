@@ -136,7 +136,7 @@ ng-container(*ngIf='preview as file')
         button.btn.btn-sm.btn-link(type='button', *ngIf='supportsText(file)', (click)='openTextTool(file,true)') 日志
         button.btn.btn-sm.btn-link(type='button', (click)='downloadItem(file)', translate) Download
     .body.preview-body
-        sftp-preview([item]='file', [sftp]='sftp', [line]='previewLine', (follow)='followLink($event)')
+        sftp-preview(*ngIf='!sleeping', [item]='file', [sftp]='sftp', [line]='previewLine', (follow)='followLink($event)')
 
 .body.file-list(#listViewport, (scroll)='updateWindow(listViewport)', [hidden]='!!preview', dropZone, (transfer)='uploadOneFolder($event)')
     a.alert.alert-info.d-flex.align-items-center(

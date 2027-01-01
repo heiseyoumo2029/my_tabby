@@ -78,7 +78,7 @@ module.exports = async function checkWorkbench () {
         check(ui.changes.some(s => s.includes('Ctrl-Alt-Q')), 'No tmux shortcut plan preview')
     } finally { colors.close() }
     await flush()
-    for (const [selector, child] of [['ssh-projects', '.tabs'], ['ssh-dual-files', '.panels']]) {
+    for (const [selector, child] of [['ssh-projects', '.tabs'], ['ssh-dual-files', '.panels'], ['ssh-host-overview', '.hosts']]) {
         const dialog = open(selector, {})
         try {
             await flush()
@@ -120,6 +120,18 @@ module.exports = async function checkWorkbench () {
     const tab = { hasFocus: true, terminalInputEnabled: true, drafts: { page: () => draft }, session: { shell: {}, open: true },
         sshSession: { open: true, workbench: async () => ({ focus, guard: 'fixed' }) }, profile: { options: { host: 'example.invalid' } },
         sendInput: s => output.push(s) }
+    const item = {command:'echo hello', cwd:'/test', uses:1, time:1, elapsed:1, code:0, output:()=>'<script>hello</script>'}
+    const source = { ...tab, journal:{enabled:true,blocks:[item]} }
+    const history = open('ssh-command-journal', {tab:source,tabs:[source]})
+    try {
+        await flush()
+        const root = document.querySelector('ssh-command-journal')
+        check(root.querySelector('.list strong')?.textContent === item.command, 'Command not visible')
+        zone.run(() => root.querySelector('.list strong').click())
+        await flush()
+        check(root.querySelector('pre').textContent.includes('<script>') && !root.querySelector('script'), 'Output was not literal')
+    } finally { history.close() }
+    await flush()
     const reader = open('ssh-pane-reader', { tab: { ...tab, sshSession: { open: true,
         workbench: async () => ({ focus, captured: window.nodeRequire('buffer').Buffer.from('中文输出\n<svg onload=x>').toString('base64') }) } } })
     try {

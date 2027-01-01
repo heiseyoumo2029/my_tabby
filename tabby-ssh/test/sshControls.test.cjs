@@ -62,6 +62,29 @@ async function main () {
     const scope = {}
     const base = name => method('tabby-terminal/src/api/baseTerminalTab.component.ts', 'BaseTerminalTabComponent', name)
     const child = name => method('tabby-ssh/src/components/sshTab.component.ts', 'SSHTabComponent', name)
+    const release = method('tabby-terminal/src/frontends/xtermFrontend.ts','XTermFrontend','releaseHiddenRenderer')
+    const sleepMethods = [child('planSleep'),child('toggleKeepAwake')].join('\n')
+    const delay = {}, models = {}
+    vm.runInNewContext(ts.transpileModule('class XTermFrontend {' + release + '} class Tab {' + sleepMethods +
+        '} exports.Front = XTermFrontend; exports.Tab = Tab', {compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText,
+    {exports:models, setTimeout(fn,ms){ delay.fn=fn; delay.ms=ms; return 1 }, clearTimeout(){delete delay.fn}})
+    const sleeper = Object.assign(new models.Tab(),{config:{store:{ssh:{sleepInactive:true}}}, visibility:{value:false},
+        frontend:new models.Front(), session:{open:true}})
+    let disposed = 0
+    sleeper.frontend.webGLAddon = {dispose(){disposed++}}
+    sleeper.planSleep()
+    assert.equal(delay.ms,120000)
+    sleeper.visibility.value = true
+    delay.fn()
+    assert.equal(disposed,0)
+    sleeper.visibility.value = false
+    sleeper.planSleep()
+    delay.fn()
+    assert.equal(disposed,1)
+    assert(sleeper.sleeping && sleeper.session.open)
+    sleeper.toggleKeepAwake()
+    assert(!sleeper.sleeping && !delay.fn)
+
     const inputCode = 'class Base {' + base('sendInput') + ' ' + base('paste') + '} class SSH extends Base {' +
         ['terminalInputEnabled', 'paste', 'uploadClipboardImage'].map(child).join('\n') + '} exports.SSH = SSH'
     vm.runInNewContext(ts.transpileModule(inputCode, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText,

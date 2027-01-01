@@ -22,7 +22,41 @@ const { SSHComposerComponent } = load('components/sshComposer.component', {
 })
 const { WorkbenchComponent } = load('components/workbench.component', {
     '@angular/core': angular, 'tabby-core': { ToolbarButtonProvider: class {}, SplitTabComponent: class {} },
-    './sshTab.component': {}, '../session/workbench': ops, './projects.component': {}, './dualFiles.component': {},
+    './sshTab.component': {}, '../session/workbench': ops, './projects.component': {}, './dualFiles.component': {}, './hostOverview.component': {},
+})
+
+test('host overview is manual, bounded, deduplicated and ignores stale responses', async () => {
+    global.document = {hidden:false}
+    const tabs = Array.from({length:6},(_,i) => ({session:{open:true}, sshSession:{open:true,ssh:{i}}, profile:{options:{}}, hasFocus:i === 0}))
+    tabs[1].sshSession = tabs[0].sshSession
+    let busy = 0, peak = 0, calls = 0
+    const { HostOverviewComponent } = load('components/hostOverview.component', {
+        '@angular/core':angular, './dualFiles.component':{sshTabs:()=>tabs},
+        '../session/remoteFiles':{readHostSample:async client=>{
+            calls++
+            peak = Math.max(peak,++busy)
+            await new Promise(ok => setTimeout(ok,10))
+            busy--
+            if (client.i === 2) { tabs[2].sshSession = null }
+            return {cpu:12}
+        }},
+    })
+    const ui = new HostOverviewComponent({}, {}, {disable(){},enable(){}})
+    ui.ngOnInit()
+    assert.equal(calls,0)
+    assert.equal(ui.hosts.length,5)
+    await ui.refresh()
+    assert.equal(calls,1)
+    ui.selectAll(true)
+    await ui.refresh()
+    assert.equal(peak,3)
+    assert.equal(calls,6)
+    assert.equal(ui.hosts[1].sample,undefined)
+    document.hidden = true
+    await ui.refresh()
+    assert.equal(calls,6)
+    ui.ngOnDestroy()
+    delete global.document
 })
 
 test('Bash and Zsh explicit reports reach a real xterm; reject sensitive, stale and fullscreen blocks', async () => {

@@ -33,6 +33,9 @@ label.d-block
     input.me-2(type="checkbox", [(ngModel)]="config.store.ssh.workbenchEnabled", (ngModelChange)="config.save()")
     | 打开 SSH 工作台时自动读取已连接标签的 tmux 元数据（关闭后可手动加载）
 label.d-block
+    input.me-2(type="checkbox", [(ngModel)]="config.store.ssh.sleepInactive", (ngModelChange)="config.save()")
+    | 隐藏两分钟后释放 SSH 标签的 WebGL 和文件预览，降低关注频率（不停止连接或传输；切回时重新读取文档，PDF 页码可能重置）
+label.d-block
     input.me-2(type="checkbox", [(ngModel)]="config.store.ssh.paneRecents", (ngModelChange)="config.save()")
     | 记录前台 tmux 最近窗格（仅内存；需启用自动读取，聚焦及每 10 秒采样一次）
 label.d-block

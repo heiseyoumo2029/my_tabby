@@ -17,6 +17,7 @@ export class WorkbenchCommands extends CommandProvider {
             ['ssh-tasks', 'AI 任务中心', () => this.toolbar.open('tasks')],
             ['ssh-next-task', '下一个待处理任务', () => this.toolbar.open('tasks','ssh-next-task')],
             ['ssh-projects', '项目与标签分组', () => this.toolbar.tool('ssh-projects')],
+            ['ssh-hosts', '主机概览', () => this.toolbar.tool('ssh-hosts')],
             ['ssh-dual', '双栏文件传输', () => this.toolbar.tool('ssh-dual')],
             ['ssh-colors', '配色 / 快捷键方案与冲突检测', () => this.colors.open()],
         ]
