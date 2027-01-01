@@ -68,8 +68,7 @@ try:
         if not isinstance(wanted_ids, dict) or len(wanted_ids) > 8: result(error='无效的关注清单')
         samples = {}
         fmt = identity + '|#{window_activity}|#{window_bell_flag}|#{pane_dead}|#{pane_dead_status}|#{pane_current_command}'
-        lines = run('display-message', '-p', '-c', tty, '-t', target + ':', fmt) if action == 'status' else run('list-panes', '-a', '-F', fmt)
-        for line in lines.splitlines():
+        for line in run('list-panes', '-a', '-F', fmt).splitlines():
             ident = line.split('|', 1)[0]
             if ident not in wanted_ids: continue
             sample = dict(line=line)
@@ -100,7 +99,8 @@ try:
         for item in processes.values():
             by_group.setdefault((item['tty'], item['pgrp']), []).append(item['name'])
         rows = []
-        for line in run('list-panes', '-a', '-F', fmt).splitlines():
+        lines = run('display-message', '-p', '-c', tty, '-t', target + ':', fmt) if action == 'status' else run('list-panes', '-a', '-F', fmt)
+        for line in lines.splitlines():
             fields = line.split('\t')
             if len(fields) != 9: continue
             ident, group, window, index, title, cmd, cwd, activity, dead = fields

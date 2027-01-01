@@ -29,12 +29,15 @@ const tree = ts.createSourceFile('sftpPanel.component.ts', panelSource, ts.Scrip
 const type = tree.statements.find(x => ts.isClassDeclaration(x) && x.name?.text === 'SFTPPanelComponent')
 const select = type.members.find(x => x.name?.getText(tree) === 'selectSort').getText(tree)
 const filter = type.members.find(x => x.name?.getText(tree) === 'updateFilteredList').getText(tree)
-const panelJS = ts.transpileModule(`class Panel { ${select} ${filter} }\nexports.Panel = Panel`, {
+const update = type.members.find(x => x.name?.getText(tree) === 'updateWindow').getText(tree)
+const panelJS = ts.transpileModule(`class Panel { ${select} ${filter} ${update} }\nexports.Panel = Panel`, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText
 const panelExports = {}
-vm.runInNewContext(panelJS, { exports: panelExports, sortSFTPFiles })
+vm.runInNewContext(panelJS, { exports: panelExports, sortSFTPFiles, clearTimeout })
 const panel = new panelExports.Panel()
+const viewport = { scrollTop: 0, clientHeight: 600 }
+panel.host = { nativeElement: { querySelector: () => viewport } }
 panel.fileList = files
 panel.showFilter = true
 panel.filterText = 'a'
@@ -44,4 +47,13 @@ panel.sortDirectionChange = { emit: value => changes.push(value) }
 panel.selectSort('modified', 'descending')
 assert.deepEqual(changes, ['modified', 'descending'])
 assert.deepEqual(Array.from(panel.filteredFileList, x => x.name), ['folderA', 'a', 'invalid'])
+assert.equal(panel.visibleFiles.length, 3)
+panel.fileList = Array.from({ length: 5000 }, (_, i) => file('row-' + i, false, i))
+panel.showFilter = false
+panel.updateFilteredList(true)
+assert.equal(panel.visibleFiles.length, 60)
+viewport.scrollTop = 180000
+panel.updateWindow(viewport)
+assert.equal(panel.visibleFiles.at(-1).name, 'row-4999')
+assert.equal(panel.windowBottom, 0)
 console.log('sftpSort: name/time ascending/descending and invalid timestamps passed')
