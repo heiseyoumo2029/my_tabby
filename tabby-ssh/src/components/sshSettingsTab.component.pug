@@ -25,7 +25,7 @@ label.d-block
 .form-line
     .header
         .title SSH 标签格式（留空跟随终端）
-        .description 可用 {alias} {host} {user} {process} {directory} {tmux_session} {tmux_window}。远端字段依赖自动读取。
+        .description 可用 {{ "{alias} {host} {user} {process} {directory} {tmux_session} {tmux_window}" }}。远端字段依赖自动读取。
     input.form-control.w-auto(type='text', maxlength='160', placeholder='{alias} · {process} · {directory}', [(ngModel)]='config.store.ssh.titleFormat', (blur)='config.save()')
 
 

@@ -105,7 +105,7 @@ sftp-panel(
     [quickDocument]='quickDocument',
     [cwdDetectionAvailable]='session?.supportsWorkingDirectory() ?? false',
     (paneChosen)='focusPathTerminal()',
-    (hidePanel)='hideFiles()'
+    (hidePanel)='hideFiles()',
     (closed)='setLayout("terminal")'
 )
 
