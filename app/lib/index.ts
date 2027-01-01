@@ -17,18 +17,17 @@ import './lru'
 import { parseArgs } from './cli'
 import { Application } from './app'
 import electronDebug from 'electron-debug'
-import { loadConfig } from './config'
+import { configPath, loadConfig, restoreConfigBackup } from './config'
 
 const argv = parseArgs(process.argv, process.cwd())
 
 // eslint-disable-next-line @typescript-eslint/init-declarations
-let configStore: any
-
+let configStore: any = {}
+let unreadable = false
 try {
     configStore = loadConfig()
-} catch (err) {
-    dialog.showErrorBox('Could not read config', err.message)
-    app.exit(1)
+} catch {
+    unreadable = true
 }
 
 process.mainModule = module
@@ -90,6 +89,20 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.on('ready', async () => {
+    if (unreadable) {
+        const choice = dialog.showMessageBoxSync({
+            type: 'warning', message: '无法读取配置。请选择恢复方式。',
+            detail: configPath + '\n安全模式使用独立临时目录。恢复会校验同目录 .backup 的格式，保留损坏文件并重启；备份可能早于最近的修改。',
+            buttons: ['退出', '安全模式', '恢复备份并重启'], defaultId: 0, cancelId: 0,
+        })
+        if (choice === 1) { app.relaunch({ args: ['--safe-mode'] }) }
+        if (choice === 2) {
+            try { await restoreConfigBackup(); app.relaunch() }
+            catch { dialog.showErrorBox('未恢复', '请检查配置和 .backup 文件或使用 --safe-mode 启动。') }
+        }
+        app.exit(0)
+        return
+    }
     if (process.platform === 'darwin') {
         app.dock.setMenu(Menu.buildFromTemplate([
             {

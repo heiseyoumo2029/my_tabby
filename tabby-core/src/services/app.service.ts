@@ -98,7 +98,7 @@ export class AppService {
         })
 
         config.ready$.toPromise().then(async () => {
-            if (this.bootstrapData.isMainWindow) {
+            if (this.bootstrapData.isMainWindow && !window['isolatedSafeMode']) {
                 if (config.store.recoverTabs) {
                     const tabs = await this.tabRecovery.recoverTabs()
                     for (const tab of tabs) {

@@ -55,7 +55,7 @@ async function bootstrap (bootstrapData: BootstrapData, plugins: PluginInfo[], s
 }
 
 ipcRenderer.once('start', async (_$event, bootstrapData: BootstrapData) => {
-    console.log('Window bootstrap data:', bootstrapData)
+    console.log('Window bootstrap:', bootstrapData.windowID)
 
     initModuleLookup(bootstrapData.userPluginsPath)
 
@@ -68,7 +68,10 @@ ipcRenderer.once('start', async (_$event, bootstrapData: BootstrapData) => {
 
     console.log('Starting with plugins:', plugins)
     try {
-        await bootstrap(bootstrapData, plugins)
+        const safe = process.env.TABBY_SAFE_MODE === '1'
+        if (safe) { window['isolatedSafeMode'] = true }
+        await bootstrap(bootstrapData, plugins, safe)
+        if (safe) { document.title = '安全模式 · ' + document.title }
     } catch (error) {
         console.error('Angular bootstrapping error:', error)
         console.warn('Trying safe mode')

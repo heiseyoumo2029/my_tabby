@@ -84,6 +84,10 @@ export function createParserConfig (cwd: string): ParserConfig {
             },
         ],
         options: {
+            'safe-mode': {
+                describe: 'Start with built-in plugins and an isolated temporary profile',
+                type: 'boolean',
+            },
             debug: {
                 alias: 'd',
                 describe: 'Show DevTools on start',

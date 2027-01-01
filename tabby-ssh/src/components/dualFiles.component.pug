@@ -1,5 +1,6 @@
 .modal-header
     h4.modal-title 双栏 SFTP
+    button.btn.btn-sm.btn-secondary.ms-auto(type='button', (click)='swap()', [disabled]='busy || sides[0].loading || sides[1].loading') ⇄ 交换两栏
     button.btn.btn-link(type='button', (click)='modal.close()', aria-label='关闭') ×
 .modal-body
     p(*ngIf='!sources.length') 请先打开 SSH 连接

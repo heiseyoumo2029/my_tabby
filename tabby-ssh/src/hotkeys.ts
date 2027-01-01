@@ -20,6 +20,8 @@ export class SSHHotkeyProvider extends HotkeyProvider {
         { id: 'ssh-colors', name: '终端：配色与快捷键' },
         ...[1, 2, 3].map(n => ({ id: 'ssh-color-' + n, name: '终端：应用配色快捷位 ' + n })),
         { id: 'ssh-upload-clipboard-image', name: 'SSH：上传剪贴板图片（优先图片）' },
+        { id: 'ssh-tmux-copy', name: 'SSH：复制 tmux 最新缓冲区（确认后读取）' },
+        { id: 'ssh-repair', name: 'SSH：修复终端显示（不清屏）' },
         { id: 'ssh-reset-input-modes', name: this.translate.instant('Reset SSH terminal input modes') },
         {
             id: 'restart-ssh-session',

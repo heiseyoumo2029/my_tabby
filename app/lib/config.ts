@@ -21,7 +21,7 @@ const legacyConfigPath = path.join(process.env.TABBY_CONFIG_DIRECTORY!, '../term
 
 
 export function migrateConfig (): void {
-    if (configPath !== primary || !separate) { return }
+    if (process.env.TABBY_SAFE_MODE === '1' || configPath !== primary || !separate) { return }
     if (fs.existsSync(legacyConfigPath) && (
         !fs.existsSync(configPath) ||
         fs.statSync(configPath).mtime < fs.statSync(legacyConfigPath).mtime
@@ -30,12 +30,37 @@ export function migrateConfig (): void {
     }
 }
 
+function parseConfig (content: string): any {
+    const value = yaml.load(content)
+    if (!value || Object.getPrototypeOf(value) !== Object.prototype || Array.isArray(value)) {
+        throw new Error('Invalid configuration document')
+    }
+    if (value.encrypted && (!value.vault || typeof value.vault !== 'object')) {
+        throw new Error('Incomplete encrypted configuration')
+    }
+    return value
+}
+
+export async function restoreConfigBackup (): Promise<void> {
+    if (configPath === ownedWorking) { checkOwnedDirectory() }
+    const backup = configPath + '.backup'
+    if (!fs.lstatSync(backup).isFile() || !fs.lstatSync(configPath).isFile()) { throw new Error('Not a regular configuration file') }
+    const content = fs.readFileSync(backup, 'utf8')
+    parseConfig(content)
+    const current = fs.readFileSync(configPath, 'utf8')
+    let broken = false
+    try { parseConfig(current) } catch { broken = true }
+    if (!broken) { throw new Error('Configuration changed') }
+    fs.writeFileSync(configPath + '.damaged-' + Date.now(), current, { flag: 'wx', mode: 0o600 })
+    await writeFile(configPath, content, { encoding: 'utf8', mode: 0o600 })
+}
+
 export function loadConfig (): any {
     migrateConfig()
 
     if (fs.existsSync(configPath)) {
         if (configPath === ownedWorking) { checkOwnedDirectory() }
-        return yaml.load(fs.readFileSync(configPath, 'utf8'))
+        return parseConfig(fs.readFileSync(configPath, 'utf8'))
     } else {
         return {}
     }
@@ -49,6 +74,7 @@ function checkOwnedDirectory (): void {
 }
 
 export async function saveConfig (content: string, independent = false): Promise<string> {
+    parseConfig(content)
     const target = independent && separate ? working : configPath
     if (target === ownedWorking) {
         await fs.promises.mkdir(ownedDirectory, { mode: 0o700, recursive: true })
@@ -57,8 +83,8 @@ export async function saveConfig (content: string, independent = false): Promise
             throw new Error('Working configuration changed; restart before switching')
         }
     }
-    await writeFile(target, content, { encoding: 'utf8' })
+    await writeFile(target, content, { encoding: 'utf8', mode: 0o600 })
     configPath = target
-    await writeFile(target + '.backup', content, { encoding: 'utf8' }).catch(() => console.warn('Could not update configuration backup'))
+    await writeFile(target + '.backup', content, { encoding: 'utf8', mode: 0o600 }).catch(() => console.warn('Could not update configuration backup'))
     return target
 }

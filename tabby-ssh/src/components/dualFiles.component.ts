@@ -17,6 +17,34 @@ function source (tab: SSHTabComponent, i: number) {
             '@' + tab.profile.options.host + ':' + (tab.profile.options.port || 22) }
 }
 type Source = ReturnType<typeof source>
+// Keep preferences scoped to live tabs; never carry a path over a reconnect.
+const destinations = new WeakMap<SSHTabComponent, { session: Source['session'], peer: WeakRef<SSHTabComponent>, peerSession: WeakRef<object>, path: string }>()
+const reserved = new Set<string>()
+const waiting: (() => void)[] = []
+let active = 0
+function dispatch (): void {
+    while (active < 2 && waiting.length) { active++; waiting.shift()!() }
+}
+async function enqueue (task: TabFileTransfer, operation: () => Promise<void>): Promise<void> {
+    await new Promise<void>(resolve => {
+        waiting.push(resolve)
+        if (active >= 2) {
+            task.setStatus('排队中')
+            task.setAction('优先', () => {
+                const i = waiting.indexOf(resolve)
+                if (i > 0) { waiting.splice(i, 1); waiting.unshift(resolve) }
+            })
+        }
+        dispatch()
+    })
+    try {
+        if (task.isCancelled()) { return }
+        task.enablePause()
+        task.setStatus('')
+        await operation()
+    } finally { active--; dispatch() }
+}
+
 interface Side {
     src?: Source
     sftp?: SFTPSession
@@ -55,9 +83,14 @@ export class DualFilesComponent implements OnDestroy {
     ngOnInit (): void {
         this.keys.disable()
         this.sources = sshTabs(this.app).filter(t => t.session?.open && t.sshSession?.open).map(source)
-        this.sides.forEach((side, i) => {
-            if (this.sources[i]) { void this.change(side, this.sources[i]) }
-        })
+        const left = this.sources.find(s => s.tab.hasFocus) ?? this.sources[0]
+        if (!left) { return }
+        const last = destinations.get(left.tab)
+        const peer = last?.session === left.session && last ? this.sources.find(s =>
+            s.tab === last.peer.deref() && s.session === last.peerSession.deref()) : undefined
+        const right = peer ?? this.sources.find(s => s !== left)
+        void this.change(this.sides[0], left)
+        if (right) { void this.change(this.sides[1], right, peer ? last?.path : undefined) }
     }
 
     ngOnDestroy (): void { this.closed = true; this.keys.enable() }
@@ -67,14 +100,25 @@ export class DualFilesComponent implements OnDestroy {
             s.tab.sshSession === s.ssh && !!s.ssh?.open
     }
 
-    async change (side: Side, src: Source): Promise<void> {
+    swap (): void {
+        if (this.busy || this.sides.some(s => s.loading)) { return }
+        this.dragging = undefined
+        this.sides.reverse()
+    }
+
+    async change (side: Side, src: Source, saved?: string): Promise<void> {
         if (this.busy) { return }
         this.dragging = undefined
         side.src = src
         side.sftp = undefined
         side.files = []
         side.input = side.path = src.tab.sftpPath || '/'
-        await this.load(side, side.path)
+        const version = ++side.version
+        side.loading = true
+        let folder = saved
+        try { folder ??= await src.tab.resolveCurrentWorkingDirectory?.() ?? undefined } catch { /* use the last SFTP directory */ }
+        if (version !== side.version || this.closed) { return }
+        await this.load(side, folder || side.path)
     }
 
     async load (side: Side, directory: string): Promise<void> {
@@ -125,6 +169,7 @@ export class DualFilesComponent implements OnDestroy {
         if (this.busy || from.loading || to.loading || !a || !b || !src || !dst || !from.files.includes(file) || file.isSymlink) { return }
         const target = path.join(to.path, file.name)
         const valid = () => this.live(a) && this.live(b) && from.src === a && to.src === b && from.sftp === src && to.sftp === dst
+        let submitted = false
         this.busy = true
         this.message = ''
         try {
@@ -140,21 +185,55 @@ export class DualFilesComponent implements OnDestroy {
                 detail: a.label + '\n' + file.fullPath + '\n→ ' + b.label + '\n' + target + '\n通过本机中转，不覆盖已有文件。',
                 buttons: ['取消', '复制'], cancelId: 0, defaultId: 0 })
             if (answer.response !== 1 || !valid()) { return }
-            const current = await src.stat(file.fullPath)
-            if (!valid() || (!current.isDirectory && !current.isRegular) || file.isDirectory !== current.isDirectory ||
-                current.size !== file.size || +current.modified !== +file.modified) { throw new Error('源文件或连接已变化，请刷新') }
-            const task = new TabFileTransfer(current)
-            this.platform.registerFileTransfer(task)
-            try {
-                await FileTransfer.during(task, file.name, () => task.run(src, dst, target))
-            } catch (e) {
-                if (!task.isCancelled()) { task.cancel() }
-                throw e
+            const bound = (s: Source) => s.tab.session === s.session && !!s.session?.open && s.tab.sshSession === s.ssh && !!s.ssh?.open
+            const folder = to.path
+            const key = JSON.stringify([b.ssh?.serverFingerprint || b.tab.profile.options.host, b.ssh?.authUsername, target])
+            if (reserved.has(key)) { throw new Error('目标正在传输或已排队') }
+            const launch = async () => {
+                if (!bound(a) || !bound(b) || reserved.has(key)) { throw new Error('连接已变化或目标已排队') }
+                reserved.add(key)
+                const task = new TabFileTransfer(file)
+                try {
+                    this.platform.registerFileTransfer(task)
+                    await FileTransfer.during(task, file.name, () => enqueue(task, async () => {
+                        if (!bound(a) || !bound(b)) { throw new Error('传输连接已变化') }
+                        const current = (await src.readdir(path.dirname(file.fullPath))).find(f => f.name === file.name)
+                        if (task.isCancelled()) { return }
+                        if (!bound(a) || !bound(b) || !current || current.isSymlink || (!current.isDirectory && !current.isRegular) ||
+                            file.isDirectory !== current.isDirectory || current.size !== file.size || +current.modified !== +file.modified) {
+                            throw new Error('源文件或连接已变化，请刷新')
+                        }
+                        await task.run(src, dst, target)
+                    }))
+                    if (task.isCancelled()) { return }
+                    if (bound(a) && bound(b)) {
+                        destinations.set(a.tab, { session: a.session, peer: new WeakRef(b.tab), peerSession: new WeakRef(b.session!), path: folder })
+                    }
+                    if (!this.closed) {
+                        this.message = '已复制到 ' + target
+                        if (valid() && to.path === folder && to.input === folder && !to.loading && !this.busy) { await this.load(to, folder) }
+                    }
+                } catch (e) {
+                    if (!task.isCancelled()) {
+                        task.cancel()
+                        task.setStatus('失败：' + e.message)
+                        task.setAction('重试', () => {
+                            if (!bound(a) || !bound(b) || reserved.has(key)) {
+                                task.setStatus('需重新打开双栏，或等待同一目标完成')
+                                return
+                            }
+                            task.close()
+                            void launch().catch(() => null)
+                        })
+                    }
+                    throw e
+                } finally { reserved.delete(key) }
             }
-            this.message = '已复制到 ' + target
+            submitted = true
             this.busy = false
-            if (valid()) { await this.load(to, to.path) }
+            this.message = '已提交，可继续浏览或在传输面板管理任务'
+            await launch()
         } catch (e) { this.message = '未完成：' + e.message }
-        finally { this.busy = false }
+        finally { if (!submitted) { this.busy = false } }
     }
 }

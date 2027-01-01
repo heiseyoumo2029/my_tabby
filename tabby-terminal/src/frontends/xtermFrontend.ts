@@ -78,6 +78,10 @@ export class XTermFrontend extends Frontend {
     private resizeHandler: () => void
     private configuredTheme: ITheme = {}
     private copyOnSelect = false
+    private remoteDragUntil = 0
+    private remoteStart?: { x: number, y: number }
+    private protectUntil = 0
+    private activated = () => { this.protectUntil = Date.now() + 350; this.forgetRemoteDrag() }
     private preventNextOnSelectionChangeEvent = false
     private search = new SearchAddon()
     private searchState: SearchState = { resultCount: 0 }
@@ -132,10 +136,10 @@ export class XTermFrontend extends Frontend {
             this.title.next(title)
         })
         this.xterm.onSelectionChange(() => {
-            if (this.getSelection()) {
+            if (this.xterm.hasSelection()) {
                 if (this.copyOnSelect && !this.preventNextOnSelectionChangeEvent &&
                     !(this.configService.store.terminal.protectFullscreenClipboard && this.isAlternateScreenActive()) &&
-                    document.hasFocus() && document.activeElement === this.xterm.textarea) {
+                    Date.now() >= this.protectUntil && document.hasFocus() && document.activeElement === this.xterm.textarea) {
                     this.copySelection()
                 }
                 this.preventNextOnSelectionChangeEvent = false
@@ -393,6 +397,35 @@ export class XTermFrontend extends Frontend {
         host.addEventListener('dragOver', (event: any) => this.dragOver.next(event))
         host.addEventListener('drop', event => this.drop.next(event))
 
+        window.addEventListener('focus', this.activated)
+        // xterm can send mouse reports before a bubbling listener sees the
+        // right button. A local selection is an explicit clipboard gesture.
+        let captured = false
+        host.addEventListener('mousedown', event => {
+            if (event.button === 0) {
+                this.forgetRemoteDrag()
+                if (!event.shiftKey && this.isAlternateScreenActive() && this.xterm.modes.mouseTrackingMode !== 'none') {
+                    this.remoteStart = { x: event.clientX, y: event.clientY }
+                }
+            }
+            captured = event.button === 2 && this.configService.store.terminal.rightClick === 'clipboard' &&
+                (this.hasSelection() || this.recentRemoteDrag())
+            if (captured) { this.mouseEvent.next(event); event.preventDefault(); event.stopPropagation() }
+        }, true)
+        host.addEventListener('mouseup', event => {
+            if (event.button === 0 && this.remoteStart) {
+                if (!this.hasSelection() && Math.hypot(event.clientX - this.remoteStart.x, event.clientY - this.remoteStart.y) >= 5) {
+                    this.remoteDragUntil = Date.now() + 12000
+                }
+                this.remoteStart = undefined
+            }
+            if (event.button === 2 && captured) {
+                captured = false
+                this.mouseEvent.next(event)
+                event.preventDefault()
+                event.stopPropagation()
+            }
+        }, true)
         host.addEventListener('mousedown', event => this.mouseEvent.next(event))
         host.addEventListener('mouseup', event => this.mouseEvent.next(event))
         host.addEventListener('mousewheel', event => this.mouseEvent.next(event as MouseEvent))
@@ -406,12 +439,14 @@ export class XTermFrontend extends Frontend {
     }
 
     detach (_host: HTMLElement): void {
+        window.removeEventListener('focus', this.activated)
         window.removeEventListener('resize', this.resizeHandler)
         this.resizeObserver?.disconnect()
         delete this.resizeObserver
     }
 
     destroy (): void {
+        window.removeEventListener('focus', this.activated)
         this.stopCompositionTracking?.()
         super.destroy()
         this.webGLAddon?.dispose()
@@ -423,21 +458,21 @@ export class XTermFrontend extends Frontend {
         return this.xterm.getSelection()
     }
 
-    copySelection (): void {
-        const text = this.getSelection()
-        if (!text.trim().length) {
-            return
-        }
+    hasSelection (): boolean { return this.xterm.hasSelection() }
+    recentRemoteDrag (): boolean { return this.remoteDragUntil > Date.now() && this.isAlternateScreenActive() }
+    forgetRemoteDrag (): void { this.remoteStart = undefined; this.remoteDragUntil = 0 }
+    repaint (): void { this.redraw(); this.xterm.refresh(0, this.xterm.rows - 1) }
+
+    copySelection (text = this.getSelection()): boolean {
+        if (!text.trim() || text.includes('\0')) { return false }
         if (text.length < 1024 * 32 && this.configService.store.terminal.copyAsHTML) {
-            this.platformService.setClipboard({
-                text: this.getSelection(),
-                html: this.getSelectionAsHTML(),
-            })
-        } else {
-            this.platformService.setClipboard({
-                text: this.getSelection(),
-            })
+            try {
+                this.platformService.setClipboard({ text, html: this.getSelectionAsHTML() })
+                return true
+            } catch { /* Rich text is optional; always try the plain selection. */ }
         }
+        this.platformService.setClipboard({ text })
+        return true
     }
 
     selectAll (): void {

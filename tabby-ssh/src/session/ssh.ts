@@ -100,6 +100,8 @@ export class SSHSession {
     shell?: russh.Channel
     ssh: russh.SSHClient|russh.AuthenticatedSSHClient
     sftp?: russh.SFTP
+    private sftpOpening?: Promise<russh.SFTP>
+    private fileSession?: SFTPSession
     forwardedPorts: ForwardedPort[] = []
     jumpChannel: russh.NewChannel|null = null
     savedPassword?: string
@@ -373,10 +375,21 @@ export class SSHSession {
         if (!(this.ssh instanceof russh.AuthenticatedSSHClient)) {
             throw new Error('Cannot open SFTP session before auth')
         }
-        if (!this.sftp) {
-            this.sftp = await this.ssh.activateSFTP(await this.ssh.openSessionChannel())
-        }
-        return new SFTPSession(this.sftp, this.injector)
+        if (this.fileSession) { return this.fileSession }
+        const client = this.ssh
+        const opening = this.sftpOpening ??= client.openSessionChannel().then(ch => client.activateSFTP(ch))
+        try {
+            const active = await opening
+            if (client !== this.ssh || this.destroying) { throw new Error('SSH connection changed') }
+            if (!this.fileSession) {
+                this.sftp = active
+                this.fileSession = new SFTPSession(active, this.injector)
+                this.fileSession.closed$.subscribe(() => {
+                    if (this.sftp === active) { this.fileSession = undefined; this.sftp = undefined }
+                })
+            }
+            return this.fileSession
+        } finally { if (this.sftpOpening === opening) { this.sftpOpening = undefined } }
     }
 
     async queryCurrentWorkingDirectory (socketPath = '', executable = '', shell?: russh.Channel): Promise<string|null> {
@@ -428,7 +441,7 @@ export class SSHSession {
                 [p.session, p.window, p.index, p.title, p.command, p.path].some(s => typeof s !== 'string'))) {
             throw new Error('无法识别远端工作区数据')
         }
-        return { focus: info.focus, guard: info.guard, waiting: info.waiting === true, finished: info.finished === true, panes: info.panes, path: info.path }
+        return { focus: info.focus, samples: info.samples, clipboard: info.clipboard, guard: info.guard, waiting: info.waiting === true, finished: info.finished === true, panes: info.panes, path: info.path }
     }
 
     private async runDirectoryProbe (op: 'list'|'path'|'fit'|'refresh'|'watch-bind'|'watch-return'|'markdown'|'workbench', key = '', executable = '', socketPath = '', watch = ''): Promise<Partial<WorkSnapshot> & { recent?: string, watch?: string, sessions?: string[] }> {
@@ -438,6 +451,8 @@ export class SSHSession {
         let finished = false
         const chunks: Buffer[] = []
         const errors: Buffer[] = []
+        const bufferRead = op === 'workbench' && JSON.parse(watch)[0] === 'buffer-read'
+        const limit = bufferRead ? 12 * 1024 * 1024 : op === 'workbench' ? 1024 * 1024 : 65536
         let size = 0
         let timer: ReturnType<typeof setTimeout>|undefined = undefined
         const subscriptions: { unsubscribe: () => void }[] = []
@@ -451,7 +466,7 @@ export class SSHSession {
             const output = new Promise<string>((resolve, reject) => {
                 const collect = (destination: Buffer[], data: Uint8Array) => {
                     size += data.length
-                    if (size > (op === 'workbench' ? 1024 * 1024 : 65536)) { reject(new Error('Working directory probe output too large')) } else { destination.push(Buffer.from(data)) }
+                    if (size > limit) { reject(new Error('Working directory probe output too large')) } else { destination.push(Buffer.from(data)) }
                 }
                 subscriptions.push(ch.data$.subscribe(data => collect(chunks, data)))
                 subscriptions.push(ch.extendedData$.subscribe(([, data]) => collect(errors, data)))
@@ -479,7 +494,7 @@ export class SSHSession {
         }
         try {
             return await Promise.race([read(), new Promise<never>((_, reject) => {
-                timer = setTimeout(() => reject(new Error('Working directory detection timed out')), 7000)
+                timer = setTimeout(() => reject(new Error(bufferRead ? 'tmux 复制超时，请分段复制' : 'Working directory detection timed out')), bufferRead ? 45000 : 7000)
             })])
         } catch (error) {
             // A transport/exec failure need not hide a valid report from this tab.

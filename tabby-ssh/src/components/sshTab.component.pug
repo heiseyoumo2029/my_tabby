@@ -1,4 +1,4 @@
-terminal-toolbar([tab]='this')
+terminal-toolbar([tab]='this', [attr.data-toolbar]='config.store.ssh.toolbarMode')
     i.fas.fa-xs.fa-circle.text-success.me-2(*ngIf='session && session.open')
     i.fas.fa-xs.fa-circle.text-danger.me-2(*ngIf='!session || !session.open')
     button.btn.btn-sm.btn-link.flex-shrink-0(type='button', (click)='openSFTP()', *ngIf='session?.open', title='SFTP')
@@ -14,11 +14,18 @@ terminal-toolbar([tab]='this')
     ) {{profile.options.user}}@{{profile.options.host}}:{{profile.options.port ?? 22}}
 
     .me-auto.ms-2.d-flex((click)='$event.stopPropagation()')
-        button.btn.btn-sm.btn-link(type='button', (click)='copyConnectionDetail("host")', translate) Copy host
-        button.btn.btn-sm.btn-link(type='button', (click)='copyConnectionDetail("port")', translate) Copy port
-        button.btn.btn-sm.btn-link(type='button', (click)='copyConnectionDetail("address")', translate) Copy host and port
-        button.btn.btn-sm.btn-link(type='button', (mousedown)='$event.preventDefault()', (click)='focusPathTerminal(); copyCurrentPath()', [attr.aria-busy]='copyingPath')
+        button.btn.btn-sm.btn-link(type='button', title='Copy host', (mousedown)='$event.preventDefault()', (click)='copyConnectionDetail("host")')
+            i.fas.fa-server.compact-icon
+            span(translate) Copy host
+        button.btn.btn-sm.btn-link(type='button', title='Copy port', (mousedown)='$event.preventDefault()', (click)='copyConnectionDetail("port")')
+            i.fas.fa-plug.compact-icon
+            span(translate) Copy port
+        button.btn.btn-sm.btn-link(type='button', title='Copy host and port', (mousedown)='$event.preventDefault()', (click)='copyConnectionDetail("address")')
+            i.fas.fa-copy.compact-icon
+            span(translate) Copy host and port
+        button.btn.btn-sm.btn-link(type='button', title='复制当前目录', (mousedown)='$event.preventDefault()', (click)='focusPathTerminal(); copyCurrentPath()', [attr.aria-busy]='copyingPath')
             i.fas.fa-spinner.fa-spin.me-1(*ngIf='copyingPath')
+            i.fas.fa-folder(*ngIf='!copyingPath')
             span(translate) Copy current path
 
     .me-2.d-flex.align-items-center((click)='$event.stopPropagation()')
@@ -49,11 +56,11 @@ terminal-toolbar([tab]='this')
                     div(translate) Learn how to allow Tabby to detect remote shell's working directory.
                 i.fas.fa-arrow-right.ms-4
 
-    button.btn.btn-sm.btn-link.me-2((click)='reconnect()')
+    button.btn.btn-sm.btn-link.me-2((click)='reconnect()', title='重新连接')
         i.fas.fa-redo
         span(translate) Reconnect
 
-    button.btn.btn-sm.btn-link.me-2((click)='reconnectAllSSH()', [disabled]='reconnectingAllSSH')
+    button.btn.btn-sm.btn-link.me-2(title='批量重连', (click)='reconnectAllSSH()', [disabled]='reconnectingAllSSH')
         i.fas.fa-sync-alt
         span(translate) Reconnect all SSH tabs
 
@@ -61,7 +68,7 @@ terminal-toolbar([tab]='this')
 
     button.btn.btn-sm.btn-link(
         *ngIf='session && session.open && hostApp.platform !== Platform.Web',
-        (click)='showPortForwarding()'
+        title='端口转发', (click)='showPortForwarding()'
     )
         i.fas.fa-plug
         span(translate) Ports
@@ -98,6 +105,7 @@ sftp-panel(
     [quickDocument]='quickDocument',
     [cwdDetectionAvailable]='session?.supportsWorkingDirectory() ?? false',
     (paneChosen)='focusPathTerminal()',
+    (hidePanel)='hideFiles()'
     (closed)='setLayout("terminal")'
 )
 
@@ -108,3 +116,10 @@ keyboard-interactive-auth-panel.bg-dark(
     (click)='$event.stopPropagation()',
     (done)='activeKIPrompt = null; frontend?.focus()'
 )
+
+.ssh-status(*ngIf='config.store.ssh.statusBar && !fileLayout')
+    span([class.text-success]='session?.open') {{session?.open ? "●" : "○"}} {{profile.options.host}}
+    span.text-truncate(*ngIf='session?.open && workStatus') {{workStatus}}
+    button.btn.btn-sm.btn-link.text-truncate(*ngIf='session?.open && workPath', type='button', (mousedown)='$event.preventDefault()', (click)='copyCurrentPath()', [title]='workPath') {{workPath}}
+    span.ms-auto 关注 {{watches.size}}
+    button.btn.btn-sm.btn-link(type='button', (click)='repairDisplay()', title='重新计算终端尺寸并重绘') 修复显示

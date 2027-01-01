@@ -52,6 +52,11 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     @HostBinding('style.--ssh-terminal-track') get terminalTrack (): string { return this.terminalShares[this.lastSplit] + 'fr' }
     @HostBinding('style.--ssh-files-track') get filesTrack (): string { return (100 - this.terminalShares[this.lastSplit]) + 'fr' }
     @HostBinding('class.workspace-files') get fileLayout (): boolean { return this.layout === 'files' }
+    workStatus = ''
+    workPath = ''
+    private statusBusy = false
+    private lastTitle = ''
+    private titleOverride = ''
     private refreshClient = false
     private fitAgain = false
     private heldCommand: string|null = null
@@ -86,6 +91,10 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             this.documentGeneration++
             this.quickDocument = null
             this.recentDirectories = []
+            this.frontend?.forgetRemoteDrag()
+            this.workStatus = ''
+            this.workPath = ''
+            this.titleOverride = ''
             this.stopWatching()
             this.activeKIPrompt = null
             this.layout = 'terminal'
@@ -135,6 +144,12 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                         void this.uploadClipboardImage()
                     }
                     break
+                case 'ssh-tmux-copy':
+                    if (!this.fileLayout && !this.ngbModal.hasOpenModals()) { void this.copyTmuxBuffer() }
+                    break
+                case 'ssh-repair':
+                    if (!this.fileLayout && !this.ngbModal.hasOpenModals()) { this.repairDisplay() }
+                    break
                 case 'ssh-reset-input-modes':
                     if (this.terminalInputEnabled) { this.frontend?.resetTerminalModes() }
                     break
@@ -174,6 +189,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         this.subscribeUntilDestroyed(this.blurred$, () => {
             this.documentGeneration++
             this.inputGeneration++
+            this.frontend?.forgetRemoteDrag()
         })
         const returning = merge(this.focused$.pipe(map(() => true)), this.blurred$.pipe(map(() => false))).pipe(
             distinctUntilChanged(), filter(focused => focused), tap(() => { this.refreshClient = true }),
@@ -182,11 +198,116 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         this.subscribeUntilDestroyed(merge(this.alternateScreenActive$, returning, this.resize$, recheck).pipe(debounceTime(350)), () => {
             void this.fitTmuxWindow()
         })
+        this.subscribeUntilDestroyed(merge(this.focused$, this.config.changed$, this.sessionChanged$, interval(10000)).pipe(debounceTime(300)), () => {
+            void this.refreshStatus()
+        })
         this.destroyed$.subscribe(() => {
             this.stopWatching()
             this.disposed = true
             if (this.session && !this.session.open) { void this.session.destroy() }
         })
+    }
+
+    setTitle (title: string): void {
+        if (title?.trim()) { this.lastTitle = title }
+        super.setTitle(this.titleOverride || this.lastTitle || this.profile?.name || 'SSH')
+    }
+
+    private async refreshStatus (): Promise<void> {
+        const settings = this.config.store.ssh
+        const format = typeof settings.titleFormat === 'string' ? settings.titleFormat.trim().slice(0, 160) : ''
+        if (!format && this.titleOverride) {
+            this.titleOverride = ''
+            this.setTitle(this.lastTitle)
+        }
+        const ssh = this.sshSession, shell = this.session?.shell
+        if ((!format && !settings.statusBar) || !this.hasFocus || document.hidden || !shell || !ssh?.open || this.statusBusy) { return }
+        this.statusBusy = true
+        try {
+            const snapshot = settings.workbenchEnabled ? await ssh.workbench(shell, this.tmuxSocketPath, this.tmuxExecutablePath, 'list').catch(() => null) : null
+            if (this.disposed || this.session?.shell !== shell || this.sshSession !== ssh || !this.hasFocus) { return }
+            const active = snapshot?.panes.find(p => p.active)
+            this.workPath = snapshot?.path || ''
+            this.workStatus = active ? active.session + ':' + active.index + ' · ' + active.command : ''
+            const parts = {
+                alias: this.profile.name, host: this.profile.options.host, user: ssh.authUsername || this.profile.options.user,
+                process: active?.command || '', directory: this.workPath.split('/').pop() || this.workPath,
+                tmux_session: active?.session || '', tmux_window: active?.index.split('.')[0] || '',
+            }
+            this.titleOverride = format.replace(/\{(\w+)\}/g, (_, key) => Object.prototype.hasOwnProperty.call(parts, key) ? parts[key] : '')
+                .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 160)
+            if (this.titleOverride) { super.setTitle(this.titleOverride) }
+        } finally { this.statusBusy = false }
+    }
+
+    revealTerminal (): void {
+        if (this.fileLayout) {
+            this.setLayout(this.lastSplit)
+            requestAnimationFrame(() => {
+                if (!this.disposed && this.hasFocus && this.splitLayout) { this.focusPathTerminal() }
+            })
+        } else { this.focusPathTerminal() }
+    }
+
+    repairDisplay (): void {
+        this.revealTerminal()
+        requestAnimationFrame(() => {
+            if (this.disposed || !this.hasFocus || this.fileLayout) { return }
+            this.frontend?.repaint()
+            this.refreshClient = true
+            if (!this.readOnly) { void this.fitTmuxWindow() }
+            this.notifications.notice('已重新计算终端尺寸并重绘；若仍有鼠标乱码，请单独重置输入模式')
+        })
+    }
+
+    private readingClipboard = false
+    protected copyRemoteDrag (): boolean {
+        if (this.readingClipboard) { return true }
+        if (!this.frontend?.recentRemoteDrag() || !this.config.store.ssh.tmuxDragCopy) { return false }
+        this.frontend.forgetRemoteDrag()
+        void this.copyTmuxBuffer(true)
+        return true
+    }
+
+    async copyTmuxBuffer (recent = false): Promise<void> {
+        const shell = this.session?.shell, ssh = this.sshSession, gen = this.inputGeneration
+        const socket = this.tmuxSocketPath, exe = this.tmuxExecutablePath
+        if (!shell || !ssh || this.readingClipboard || !this.hasFocus) { return }
+        const live = () => !this.disposed && this.hasFocus && gen === this.inputGeneration && this.session?.shell === shell &&
+            this.sshSession === ssh && ssh.open && this.tmuxSocketPath === socket && this.tmuxExecutablePath === exe
+        this.readingClipboard = true
+        try {
+            const info = await ssh.workbench(shell, socket, exe, 'buffer-info')
+            if (!live()) { return }
+            const item = info.clipboard
+            if (!item || typeof item.token !== 'string' || !Number.isInteger(item.size) || item.size < 1 || item.size > 8388608) {
+                throw new Error('无法确认缓冲区大小')
+            }
+            if (recent && item.age > 15) { throw new Error('未发现刚复制的 tmux 内容；可按住 Shift 拖选后复制') }
+            const answer = await this.platform.showMessageBox({
+                type: 'question', message: '复制此 tmux 服务器的最新缓冲区到本机？',
+                detail: this.profile.options.host + ' · ' + item.size.toLocaleString() + ' 字节 · ' +
+                    (item.age >= 0 ? item.age + ' 秒前' : '时间未知') +
+                    '\n缓冲区由同一 tmux 服务器的客户端共享，不一定来自当前窗格。只复制可信的文本。',
+                buttons: ['取消', '复制'], defaultId: 0, cancelId: 0,
+            })
+            if (answer.response !== 1 || !live()) { return }
+            const result = await ssh.workbench(shell, socket, exe, 'buffer-read', info.focus, item.token)
+            if (!live() || !document.hasFocus()) { return }
+            const saved = result.clipboard
+            if (result.focus !== info.focus || saved?.token !== item.token || typeof saved.data !== 'string') {
+                throw new Error('窗格或缓冲区已变化')
+            }
+            const data = Buffer.from(saved.data, 'base64')
+            const text = data.toString('utf8')
+            if (data.length !== item.size || !text.trim() || text.includes('\0') || !Buffer.from(text).equals(data)) {
+                throw new Error('文本为空、不完整或不是 UTF-8')
+            }
+            this.platform.setClipboard({ text })
+            this.notifications.notice('已复制 tmux 文本 · ' + data.length.toLocaleString() + ' 字节')
+        } catch (e) {
+            if (live()) { this.notifications.error('未复制：' + String(e.message).slice(0, 160)) }
+        } finally { this.readingClipboard = false }
     }
 
     private async fitTmuxWindow (): Promise<void> {
@@ -481,7 +602,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
 
     readonly watches = new Map<string, {
         started: number, pinned: boolean, remark: string, finished?: boolean
-        muted: boolean, note: string, inspectPrompt: boolean, waiting: boolean, bell: () => void, stop: () => void
+        muted: boolean, note: string, inspectPrompt: boolean, waiting: boolean, bell: () => void
+        attached: () => boolean, tracker: PaneAttention, notify: (note: string) => void
     }>()
     get watching (): boolean { return this.watches.size > 0 }
     private watchGeneration = 0
@@ -492,11 +614,12 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         if (!id) { this.watchGeneration++ }
         for (const [key, watch] of this.watches) {
             if (!id || id === key) {
-                watch.stop()
                 this.watches.delete(key)
             }
         }
         if (!this.watching) {
+            clearTimeout(this.watchTimer)
+            this.watchFailures = 0
             this.watchBell?.unsubscribe()
             this.watchBell = undefined
         }
@@ -514,16 +637,15 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             if (!attached() || this.watches.has(id)) { return }
             if (this.watches.size >= 8) { throw new Error('一个标签最多同时关注 8 个窗格') }
             const tracker = new PaneAttention(id, Date.now())
-            let timer: ReturnType<typeof setTimeout>|undefined
             const watch = { muted: false, note: '', inspectPrompt: false, waiting: false, started: Date.now(),
                 pinned: false, remark: '', finished: undefined as boolean|undefined,
-                bell: () => notify('当前 tmux 客户端响铃'), stop: () => clearTimeout(timer) }
+                bell: () => notify('当前 tmux 客户端响铃'), attached, tracker, notify: (note: string) => notify(note) }
             this.watches.set(id, watch)
             const valid = () => this.watches.get(id) === watch && attached()
             const visit = async () => {
                 if (!valid() || !this.hasFocus) { return }
                 if (this.attentionId === id) { this.attention = null }
-                this.setLayout('terminal')
+                this.revealTerminal()
                 if (this.readOnly) { return }
                 try {
                     if ((await this.platform.showMessageBox({ type: 'warning', message: '定位到关注的 tmux 窗格 ' + id.split(':')[3] + '？',
@@ -567,46 +689,75 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                     } catch { /* An unbound bell is not actionable. */ }
                 })
             }
-            const poll = async () => {
-                if (!valid()) {
-                    if (this.watches.get(id) === watch) { this.stopWatching(id) }
-                    return
-                }
-                try {
-                    const sample = await ssh.queryTmux(undefined, socket, exe, id)
-                    if (this.watches.get(id) !== watch) { return }
-                    const note = tracker.sample(sample, Date.now())
-                    if (note) { notify(note) }
-                    if (watch.inspectPrompt && valid()) {
-                        try {
-                            const state = await ssh.workbench(shell, socket, exe, 'prompt', id)
-                            if (valid() && watch.inspectPrompt) {
-                                if (state.waiting && !watch.waiting) { notify('疑似等待确认，请查看窗格') }
-                                if (!state.waiting && state.finished && watch.finished === false) { notify('检测到完成提示，请核对结果') }
-                                watch.finished = !!state.finished
-                                watch.waiting = !!state.waiting
-                                if (!watch.waiting && watch.note.startsWith('疑似')) { watch.note = '' }
-                            }
-                        } catch {
-                            watch.inspectPrompt = watch.waiting = false
-                            watch.finished = undefined
-                            watch.note = '提示识别不可用，已恢复仅元数据'
-                        }
-                    }
-                    if (this.watches.get(id) !== watch) { return }
-                    timer = setTimeout(() => { void poll() }, 5000)
-                } catch (e) {
-                    if (this.watches.get(id) === watch) {
-                        if (!watch.muted) { this.notifications.notice('关注结束：' + String(e.message).slice(0, 100)) }
-                        this.stopWatching(id)
-                    }
-                }
-            }
-            await poll()
+            this.scheduleWatches(80)
         } catch (e) {
             if (attached()) { this.notifications.error('未开始关注：' + e.message) }
         }
     }
+    private watchTimer?: ReturnType<typeof setTimeout>
+    private watchFailures = 0
+    private pollingWatches = false
+    private watchAgain = false
+
+    private scheduleWatches (delay: number): void {
+        clearTimeout(this.watchTimer)
+        if (!this.watching || this.disposed) { return }
+        if (this.pollingWatches) { this.watchAgain = true; return }
+        this.watchTimer = setTimeout(() => { void this.pollWatches() }, delay)
+    }
+
+    private async pollWatches (): Promise<void> {
+        const ssh = this.sshSession, shell = this.session?.shell, gen = this.watchGeneration
+        if (!ssh || !shell || !this.watching || this.disposed) { return }
+        this.pollingWatches = true
+        const batch = [...this.watches].filter(([id, w]) => {
+            if (w.attached()) { return true }
+            this.stopWatching(id)
+            return false
+        })
+        const inspect = Object.fromEntries(batch.map(([id, w]) => [id, w.inspectPrompt]))
+        try {
+            if (!batch.length) { return }
+            const { samples } = await ssh.workbench(shell, this.tmuxSocketPath, this.tmuxExecutablePath, 'observe', '', JSON.stringify(inspect))
+            if (gen !== this.watchGeneration || !samples) { return }
+            this.watchFailures = 0
+            for (const [id, watch] of batch) {
+                if (this.watches.get(id) !== watch || !watch.attached()) { continue }
+                const sample = samples[id]
+                try {
+                    const note = watch.tracker.sample(sample?.line ?? '', Date.now())
+                    if (note) { watch.notify(note) }
+                } catch {
+                    this.stopWatching(id)
+                    if (!watch.muted) { this.notifications.notice('关注结束：窗格已关闭或身份变化') }
+                    continue
+                }
+                if (!inspect[id] || !watch.inspectPrompt) { continue }
+                if (typeof sample.waiting !== 'boolean' || typeof sample.finished !== 'boolean') {
+                    watch.inspectPrompt = watch.waiting = false
+                    watch.finished = undefined
+                    watch.note = '提示识别不可用，已恢复仅元数据'
+                    continue
+                }
+                if (sample.waiting && !watch.waiting) { watch.notify('疑似等待确认，请查看窗格') }
+                if (!sample.waiting && sample.finished && watch.finished === false) { watch.notify('检测到完成提示，请核对结果') }
+                watch.finished = sample.finished
+                watch.waiting = sample.waiting
+                if (!watch.waiting && watch.note.startsWith('疑似')) { watch.note = '' }
+            }
+        } catch {
+            if (gen === this.watchGeneration && ++this.watchFailures === 3) {
+                this.notifications.notice('tmux 关注暂不可用，已降低刷新频率')
+            }
+        } finally {
+            this.pollingWatches = false
+            const delay = this.watchFailures ? Math.min(60000, 5000 * 2 ** this.watchFailures) :
+                document.hidden ? 30000 : this.hasFocus ? 5000 : 10000
+            this.scheduleWatches(this.watchAgain ? 80 : delay)
+            this.watchAgain = false
+        }
+    }
+
     private uploadingImage = false
     private inputGeneration = 0
 
@@ -889,6 +1040,16 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         if (this.parent instanceof SplitTabComponent && this.parent.getFocusedTab() !== this) {
             (event.currentTarget as HTMLElement).focus()
             this.parent.focus(this)
+        }
+    }
+
+    hideFiles (): void {
+        if (this.fileLayout) { this.setLayout(this.lastSplit) }
+        if (this.splitLayout) {
+            this.terminalZoom = true
+            requestAnimationFrame(() => {
+                if (this.hasFocus && this.terminalZoom && !this.disposed) { this.focusPathTerminal() }
+            })
         }
     }
 

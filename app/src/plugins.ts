@@ -189,7 +189,7 @@ async function parsePluginInfo (pluginDir: string, packageName: string): Promise
 }
 
 export async function findPlugins (): Promise<PluginInfo[]> {
-    const paths = nodeModule.globalPaths
+    const paths = process.env.TABBY_SAFE_MODE === '1' ? [builtinPluginsPath] : nodeModule.globalPaths
     let foundPlugins: PluginInfo[] = []
 
     const candidateLocations: { pluginDir: string, packageName: string }[] = await getPluginCandidateLocation(paths)

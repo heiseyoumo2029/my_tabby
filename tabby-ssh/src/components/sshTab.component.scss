@@ -64,3 +64,36 @@ sftp-panel {
     > .content { grid-area: 2 / 1 / -1 / -1; }
     > sftp-panel, > ssh-workspace-divider { display: none; }
 }
+
+terminal-toolbar {
+    container-type: inline-size;
+    ::ng-deep > .content { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+    strong { white-space: nowrap; }
+    .compact-icon { display: none; }
+    button { flex-shrink: 0; }
+}
+@mixin compact-toolbar {
+    button.btn-link > span { display: none; }
+    .compact-icon { display: inline-block; }
+    strong { max-width: 15em; overflow: hidden; text-overflow: ellipsis; }
+    button.btn-link { padding-inline: .4rem; }
+}
+terminal-toolbar[data-toolbar="compact"] { @include compact-toolbar; }
+@container (max-width: 1150px) {
+    terminal-toolbar[data-toolbar="auto"] { @include compact-toolbar; }
+}
+.ssh-status {
+    display: flex;
+    align-items: center;
+    gap: .7rem;
+    font-size: 12px;
+    height: 26px;
+    flex: none;
+    padding: 0 .6rem;
+    overflow: hidden;
+    white-space: nowrap;
+    border-top: 1px solid #8884;
+    button { font-size: inherit; padding: 0; }
+}
+:host.workspace-split > .ssh-status { grid-column: 1 / -1; grid-row: 3; }
+:host.workspace-stacked > .ssh-status { grid-row: 5; }

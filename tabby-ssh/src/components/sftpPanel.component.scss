@@ -127,3 +127,12 @@
 
     .dropdown-item { white-space: normal; overflow-wrap: anywhere; }
 }
+
+.file-list { overflow-anchor: none; }
+.virtual-file {
+    height: 36px;
+    margin: 0;
+    flex: none;
+    white-space: nowrap;
+    span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}

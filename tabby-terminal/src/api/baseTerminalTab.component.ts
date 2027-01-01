@@ -255,18 +255,12 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
             }
             switch (hotkey) {
                 case 'ctrl-c':
-                    if (this.frontend?.getSelection()) {
-                        this.frontend.copySelection()
-                        this.frontend.clearSelection()
-                        this.notifications.notice(this.translate.instant('Copied'))
-                    } else if (!this.readOnly) {
+                    if (!this.copyTerminalSelection(false) && !this.readOnly) {
                         this.forEachFocusedTerminalPane(tab => tab.sendInput('\x03'))
                     }
                     break
                 case 'copy':
-                    this.frontend?.copySelection()
-                    this.frontend?.clearSelection()
-                    this.notifications.notice(this.translate.instant('Copied'))
+                    this.copyTerminalSelection()
                     break
                 case 'paste':
                     // A held shortcut produces repeated keydown events, but one
@@ -676,6 +670,29 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
         this.termContainerSubscriptions.cancelAll()
     }
 
+    protected copyRemoteDrag (): boolean { return false }
+
+    // Return whether the gesture was consumed, not whether the OS write succeeded.
+    // A failed copy must never become a paste or interrupt a running program.
+    copyTerminalSelection (explicit = true): boolean {
+        const frontend = this.frontend
+        if (frontend?.hasSelection()) {
+            const text = frontend.getSelection()
+            try {
+                if (!text.trim() || frontend.copySelection(text) === false) {
+                    this.notifications.notice('选区为空或不是可复制的文本，剪贴板未更改')
+                } else {
+                    frontend.clearSelection()
+                    this.notifications.notice(this.translate.instant('Copied'))
+                }
+            } catch { this.notifications.error('写入剪贴板失败，请重试') }
+            return true
+        }
+        if (this.copyRemoteDrag()) { return true }
+        if (explicit) { this.notifications.notice('未找到本地选区；在 tmux 中可按住 Shift 拖选') }
+        return explicit
+    }
+
     private rightMouseDownTime = 0
 
     protected async handleRightMouseDown (event: MouseEvent): Promise<void> {
@@ -697,12 +714,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
                 if (this.config.store.terminal.rightClick === 'paste') {
                     this.paste()
                 } else if (this.config.store.terminal.rightClick === 'clipboard') {
-                    if (this.frontend?.getSelection().trim() && !(this.config.store.terminal.protectFullscreenClipboard && this.frontend.isAlternateScreenActive())) {
-                        this.frontend.copySelection()
-                        this.frontend.clearSelection()
-                    } else {
-                        this.paste()
-                    }
+                    if (!this.copyTerminalSelection(false)) { this.paste() }
                 }
             } else {
                 this.platform.popupContextMenu(await this.buildContextMenu(), event)

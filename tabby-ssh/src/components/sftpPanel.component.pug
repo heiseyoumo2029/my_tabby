@@ -5,7 +5,7 @@
         button.btn.btn-sm.btn-link(type='button', [disabled]='!canGoForward', [title]='"Go forward" | translate', [attr.aria-label]='"Go forward" | translate', (click)='stepHistory(1)')
             i.fas.fa-arrow-right(aria-hidden='true')
     .workspace-modes
-        button.btn.btn-sm.btn-link(type='button', (click)='close()', translate) Terminal only
+        button.btn.btn-sm.btn-link(type='button', (click)='hidePanel.emit()', translate) Terminal only
         button.btn.btn-sm.btn-link(type='button', [attr.aria-pressed]='layout === "split"', (click)='layoutChange.emit("split")', translate) Side by side
         button.btn.btn-sm.btn-link(type='button', [attr.aria-pressed]='layout === "stacked"', (click)='layoutChange.emit("stacked")', translate) Top and bottom
         button.btn.btn-sm.btn-link(type='button', [attr.aria-pressed]='layout === "files"', (click)='layoutChange.emit("files")', translate) Files only
@@ -127,7 +127,7 @@ ng-container(*ngIf='preview as file')
     .body.preview-body
         sftp-preview([item]='file', [sftp]='sftp', [line]='previewLine', (follow)='followLink($event)')
 
-.body.file-list([hidden]='!!preview', dropZone, (transfer)='uploadOneFolder($event)')
+.body.file-list(#listViewport, (scroll)='updateWindow(listViewport)', [hidden]='!!preview', dropZone, (transfer)='uploadOneFolder($event)')
     a.alert.alert-info.d-flex.align-items-center(
         *ngIf='shouldShowCWDTip && !cwdDetectionAvailable',
         (click)='platform.openExternal("https://tabby.sh/go/cwd-detection")'
@@ -151,10 +151,13 @@ ng-container(*ngIf='preview as file')
             )
                 i.fas.fa-fw.fa-level-up-alt
                 div(translate) Go up
+            div(*ngIf='windowTop', [style.height.px]='windowTop')
             button.list-group-item.list-group-item-action.d-flex.align-items-center(
                 #fileRow,
+                [class.virtual-file]='filteredFileList.length > 300',
                 type='button',
-                *ngFor='let item of filteredFileList',
+                *ngFor='let item of visibleFiles; trackBy: rowKey',
+                [title]='item.name',
                 (contextmenu)='showContextMenu(item, $event)',
                 (click)='open(item, fileRow)'
             )
@@ -164,6 +167,7 @@ ng-container(*ngIf='preview as file')
                 .size(*ngIf='!item.isDirectory') {{item.size|filesize}}
                 .date {{item.modified|tabbyDate}}
                 .mode {{getModeString(item)}}
+            div(*ngIf='windowBottom', [style.height.px]='windowBottom')
         .alert.alert-info.text-center.mt-3(*ngIf='fileList !== null && filteredFileList.length === 0 && showFilter && filterText.trim() !== ""')
             i.fas.fa-search.me-2
             span(translate) No files match the filter "{{filterText}}"

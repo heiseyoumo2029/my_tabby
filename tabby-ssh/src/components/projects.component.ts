@@ -35,6 +35,20 @@ export class ProjectsComponent implements OnDestroy {
     message = ''
     invalid = false
     editing?: Project
+    replaceMembers = false
+    undoList?: Project[]
+
+    async undo (): Promise<void> {
+        if (!this.undoList || this.busy || this.editing) { return }
+        this.busy = true
+        try {
+            await this.commit(this.undoList)
+            this.undoList = undefined
+            this.message = '已撤销上一次项目修改'
+            this.error = ''
+        } catch (e) { this.error = e.message }
+        finally { this.busy = false }
+    }
     private dragged?: { project: Project, index: number }
     private closed = false
     private saved: unknown
@@ -98,6 +112,7 @@ export class ProjectsComponent implements OnDestroy {
             if (ssh.projects === value) { ssh.projects = this.saved }
             throw e
         }
+        this.undoList = this.projects
         this.saved = value
         this.projects = checkedProjects(value)
     }
@@ -110,13 +125,22 @@ export class ProjectsComponent implements OnDestroy {
             const name = this.name.trim()
             if (!name || this.projects.some(p => p !== this.editing && p.name === name)) { throw new Error('请输入不重复的项目名') }
             const selected = this.tabs.filter(row => row.selected && row.available)
-            if (!selected.length || selected.length > 32) { throw new Error('请选择 1–32 个已保存配置的 SSH 标签') }
-            const entries: ProjectEntry[] = []
-            for (const { tab } of selected) {
+            const prior = this.editing
+            const capture = !prior || this.replaceMembers
+            if (capture && (!selected.length || selected.length > 32)) { throw new Error('请选择 1–32 个已保存配置的 SSH 标签') }
+            const entries: ProjectEntry[] = capture ? [] : [...prior!.entries]
+            for (const { tab } of capture ? selected : []) {
                 if (this.closed) { return }
                 entries.push(await this.snapshot(tab))
             }
-            const group = { name, color: this.color, theme: this.theme, memos: this.memos, entries, pinned: this.editing?.pinned ?? false, collapsed: false }
+            if (prior && capture) {
+                const list = (items: ProjectEntry[]) => items.map(e => this.label(e)).join('\n')
+                const result = await this.platform.showMessageBox({ type: 'warning', message: '用当前快照替换原项目成员和布局？',
+                    detail: '原有 ' + prior.entries.length + ' 项：\n' + list(prior.entries) + '\n\n替换为 ' + entries.length + ' 项：\n' + list(entries),
+                    buttons: ['取消', '替换'], defaultId: 0, cancelId: 0 })
+                if (this.closed || result.response !== 1) { return }
+            }
+            const group = { name, color: this.color, theme: this.theme, memos: this.memos, entries, pinned: prior?.pinned ?? false, collapsed: prior?.collapsed ?? false }
             await this.commit(this.editing ? this.projects.map(p => p === this.editing ? group : p) : [...this.projects, group])
             this.edit()
             this.message = '已保存 ' + name
@@ -126,6 +150,7 @@ export class ProjectsComponent implements OnDestroy {
 
     edit (p?: Project): void {
         this.editing = p
+        this.replaceMembers = false
         this.name = p?.name ?? ''
         this.color = p?.color ?? '#4f9bf7'
         this.theme = p?.theme ?? ''

@@ -22,7 +22,7 @@
             button.btn.btn-sm.btn-primary(type='button', (click)='confirm()', [disabled]='busy', [class.btn-danger]='op.action.startsWith("kill-")') {{busy ? "处理中…" : "确认"}}
     .results([hidden]='!!pending')
         p.text-muted(*ngIf='!rows.length') {{loading ? "正在读取已连接标签…" : view === "tasks" ? "暂无匹配的任务。可到 tmux 管理中关注任意窗格。" : "没有匹配结果。"}}
-        ng-container(*ngFor='let row of rows; let i = index')
+        ng-container(*ngFor='let row of rows; let i = index; trackBy: rowKey')
             ng-container(*ngIf='row.source as s')
                 ng-container(*ngIf='row.pane as p')
                     .group(*ngIf='view === "tree" && row.sessionHeader')

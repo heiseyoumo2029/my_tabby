@@ -55,6 +55,25 @@ export class SFTPPanelComponent {
     sftp: SFTPSession
     fileList: SFTPFile[]|null = null
     filteredFileList: SFTPFile[] = []
+    visibleFiles: SFTPFile[] = []
+    windowTop = 0
+    windowBottom = 0
+    private filterTimer?: ReturnType<typeof setTimeout>
+    rowKey = (_: number, file: SFTPFile): string => file.fullPath
+
+    updateWindow (list?: HTMLElement, reset = false): void {
+        const all = this.filteredFileList
+        const viewport = list ?? this.host.nativeElement.querySelector<HTMLElement>('.file-list')
+        if (reset && viewport) { viewport.scrollTop = 0 }
+        const height = 36
+        const count = Math.max(60, Math.ceil((viewport?.clientHeight || 0) / height) + 32)
+        const first = all.length <= 300 ? 0 : Math.min(Math.max(0, all.length - count),
+            Math.max(0, Math.floor((viewport?.scrollTop || 0) / height) - 16))
+        if (list && this.windowTop === first * height && this.visibleFiles.length >= Math.min(count, all.length)) { return }
+        this.windowTop = first * height
+        this.visibleFiles = all.length <= 300 ? all : all.slice(first, first + count)
+        this.windowBottom = Math.max(0, all.length - first - this.visibleFiles.length) * height
+    }
     @Input() path = '/'
     @Output() pathChange = new EventEmitter<string>()
     pathSegments: PathSegment[] = []
@@ -65,6 +84,7 @@ export class SFTPPanelComponent {
     @Output() tmuxExecutablePathChange = new EventEmitter<string>()
     @Input() tmuxSelectedPane = ''
     @Output() tmuxSelectedPaneChange = new EventEmitter<string>()
+    @Output() hidePanel = new EventEmitter<void>()
     @Input() sortField: SFTPSortField = 'name'
     @Output() sortFieldChange = new EventEmitter<SFTPSortField>()
     @Input() sortDirection: SFTPSortDirection = 'ascending'
@@ -182,7 +202,7 @@ export class SFTPPanelComponent {
     get canGoBack (): boolean { return this.cursor > 0 }
     get canGoForward (): boolean { return this.cursor + 1 < this.history.length }
 
-    ngOnDestroy (): void { this.navigationVersion++ }
+    ngOnDestroy (): void { clearTimeout(this.filterTimer); this.navigationVersion++ }
 
     navigate (newPath: string, fallbackOnError = true): Promise<void> {
         return this.showLocation({ path: newPath, file: null }, null, true, fallbackOnError)
@@ -242,7 +262,7 @@ export class SFTPPanelComponent {
                 this.pathSegments.unshift({ name: path.basename(p), path: p })
             }
             this.fileList = sortSFTPFiles(files, this.sortField, this.sortDirection)
-            this.updateFilteredList()
+            this.updateFilteredList(changedDirectory)
             this.connectionError = ''
         }
 
@@ -683,22 +703,15 @@ export class SFTPPanelComponent {
     }
 
     onFilterChange (): void {
-        this.updateFilteredList()
+        clearTimeout(this.filterTimer)
+        this.filterTimer = setTimeout(() => this.updateFilteredList(true), 110)
     }
 
-    private updateFilteredList (): void {
-        if (!this.fileList) {
-            this.filteredFileList = []
-            return
-        }
-
-        if (!this.showFilter || this.filterText.trim() === '') {
-            this.filteredFileList = this.fileList
-            return
-        }
-
-        this.filteredFileList = this.fileList.filter(item =>
-            item.name.toLowerCase().includes(this.filterText.toLowerCase()),
-        )
+    private updateFilteredList (reset = false): void {
+        clearTimeout(this.filterTimer)
+        const needle = this.showFilter ? this.filterText.trim().toLowerCase() : ''
+        const files = this.fileList ?? []
+        this.filteredFileList = needle ? files.filter(item => item.name.toLowerCase().includes(needle)) : files
+        this.updateWindow(undefined, reset)
     }
 }

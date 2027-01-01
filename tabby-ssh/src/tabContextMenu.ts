@@ -22,6 +22,10 @@ export class SFTPContextMenu extends TabContextMenuItemProvider {
             return []
         }
         const items = [{
+            label: '复制 tmux 最新缓冲区…', click: () => { void tab.copyTmuxBuffer() },
+        }, {
+            label: '修复终端显示（不清屏）', click: () => tab.repairDisplay(),
+        }, {
             label: '阅读当前窗格最近的 Markdown…', click: () => { void tab.readRecentDocument('Markdown') },
         }, {
             label: '阅读当前窗格最近的 PDF…', click: () => { void tab.readRecentDocument('PDF') },

@@ -169,7 +169,7 @@ test('two-pane copy binds both live sessions and never writes after cancellation
     const { DualFilesComponent } = load('components/dualFiles.component', {
         '@angular/core': angular, path, './sshTab.component': { SSHTabComponent: SSH },
         'tabby-core': { SplitTabComponent: class {}, FileTransfer: { during: async (task, name, fn) => fn() } },
-        '../session/tabTransfer': { TabFileTransfer: class { async run (a,b,path) { assert.equal(path, '/out/a.md'); writes++ } } },
+        '../session/tabTransfer': { TabFileTransfer: class { isCancelled () { return false } enablePause () {} setStatus () {} async run (a,b,path) { assert.equal(path, '/out/a.md'); writes++ } } },
     })
     for (const [host, folder] of [['one', '/docs'], ['two', '/out']]) {
         const sftp = { readdir: async () => host === 'one' ? [file] : [], stat: async () => file }
@@ -262,6 +262,16 @@ test('project round trip reuses saved profiles without persisting their secrets 
     assert.equal(restored.docs[0].pinned, true)
     assert.equal(tab.projectMemos[0], 'Memo')
     assert.equal(tab.terminalSchemeOverride, 'clear')
+    ui.edit(saved)
+    app.tabs = []
+    ui.refresh()
+    ui.name = 'Renamed'
+    await ui.save()
+    assert.equal(ui.projects[0].entries.length, 1)
+    assert.equal(ui.projects[0].entries[0].docs[0].pinned, true)
+    await ui.undo()
+    assert.equal(ui.projects[0].name, 'Dev')
+    app.tabs = [tab]
     profile.options.host = 'other'
     await ui.restore(saved)
     assert.match(ui.error, /目标变化/)

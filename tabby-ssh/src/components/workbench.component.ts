@@ -85,6 +85,9 @@ export class WorkbenchComponent implements OnDestroy {
     name = ''
     pending?: { row: Row, action: WorkAction, label: string, named: boolean }
     private stopped = false
+    private renderTimer?: ReturnType<typeof setTimeout>
+    rowKey = (_: number, row: Row): string => row.source ?
+        this.sources.indexOf(row.source) + ':' + (row.pane?.id ?? 'tab') : 'profile:' + row.profile
     private timer?: ReturnType<typeof setTimeout>
     private saved: Row[] = []
     private collapsed = new Map<Source, Set<string>>()
@@ -113,6 +116,7 @@ export class WorkbenchComponent implements OnDestroy {
 
     ngOnDestroy (): void {
         this.stopped = true
+        clearTimeout(this.renderTimer)
         clearTimeout(this.timer)
         this.keys.enable()
     }
@@ -149,11 +153,20 @@ export class WorkbenchComponent implements OnDestroy {
                     s.panes = []
                     s.message = String(e.message).slice(0, 160)
                 }
-                if (!this.stopped) { this.rebuild() }
+                if (!this.stopped && !this.renderTimer) {
+                    this.renderTimer = setTimeout(() => {
+                        this.renderTimer = undefined
+                        if (!this.stopped) { this.rebuild() }
+                    }, 70)
+                }
             }
         }
         await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker))
+        clearTimeout(this.renderTimer)
+        this.renderTimer = undefined
+        if (this.stopped) { return }
         this.loading = false
+        this.rebuild()
         this.schedule()
     }
 
@@ -253,8 +266,7 @@ export class WorkbenchComponent implements OnDestroy {
         if (!this.live(s)) { this.error = '标签或连接已变化，请重新打开工作台'; return }
         this.modal.close()
         this.app.selectTab(s.tab.parent ?? s.tab)
-        s.tab.setLayout('terminal')
-        s.tab.focusPathTerminal()
+        s.tab.revealTerminal()
     }
 
     ask (row: Row, action: WorkAction, label: string): void {

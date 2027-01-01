@@ -5,6 +5,31 @@ import { posix as path } from 'path'
 
 /** A bounded-memory transfer between two already authenticated SFTP sessions. */
 export class TabFileTransfer extends FileTransfer {
+    private action?: { label: string, run: () => void }
+    private resume?: () => void
+    private pausable = false
+    setAction (label: string, run: () => void): void { this.action = { label, run } }
+    enablePause (): void { this.pausable = true; this.action = undefined }
+    getControlLabel (): string {
+        if (this.action) { return this.action.label }
+        return this.pausable && !this.done && !this.isCancelled() ? this.resume ? '继续' : '暂停' : ''
+    }
+    control (): void {
+        if (this.action) { this.action.run(); return }
+        if (!this.pausable || this.done || this.isCancelled()) { return }
+        if (this.resume) { this.resume(); return }
+        const previous = this.getStatus()
+        this.setStatus('已暂停')
+        this.paused = new Promise<void>(resolve => {
+            this.resume = () => {
+                this.setStatus(previous)
+                this.resume = undefined
+                this.paused = undefined
+                resolve()
+            }
+        })
+    }
+    private paused?: Promise<void>
     protected done = false
     protected transferSize = 0
 
@@ -17,6 +42,8 @@ export class TabFileTransfer extends FileTransfer {
     getSize (): number { return this.transferSize }
     isComplete (): boolean { return this.done }
     close (): void {
+        this.resume?.()
+        this.action = undefined
         // The asynchronous transfer loop owns and closes both handles.
     }
 
@@ -38,6 +65,8 @@ export class TabFileTransfer extends FileTransfer {
             const entries: { file: SFTPFile, relative: string }[] = []
             const scan = async (folder: string, relative: string): Promise<void> => {
                 if (this.isCancelled()) { throw new Error('Transfer cancelled') }
+                if (this.paused) { await this.paused }
+                if (this.isCancelled()) { throw new Error('Transfer cancelled') }
                 if (relative.split('/').length > 128) { throw new Error('目录嵌套过深') }
                 for (const file of await source.readdir(folder)) {
                     if (file.name === '.' || file.name === '..') { continue }
@@ -58,6 +87,7 @@ export class TabFileTransfer extends FileTransfer {
             }
             await scan(this.file.fullPath, '')
             for (const entry of entries) {
+                if (this.paused) { await this.paused }
                 if (this.isCancelled()) { throw new Error('Transfer cancelled') }
                 const target = path.join(destinationPath, entry.relative)
                 this.setStatus(entry.relative)
@@ -90,6 +120,8 @@ export class TabFileTransfer extends FileTransfer {
             output = await destination.open(destinationPath, russh.OPEN_WRITE | russh.OPEN_CREATE | 0x20)
             created = true
             while (!this.isCancelled()) {
+                if (this.paused) { await this.paused }
+                if (this.isCancelled()) { break }
                 const chunk = await input.read()
                 if (!chunk.length) {
                     break

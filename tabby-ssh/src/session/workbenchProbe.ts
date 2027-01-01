@@ -32,6 +32,55 @@ try:
     focus = run('display-message', '-p', '-c', tty, '-t', target + ':', identity)
     if not re.fullmatch(r'[0-9]+:\$[0-9]+:@[0-9]+:%[0-9]+:[0-9]+', focus):
         result(error='无法确认当前窗格')
+    def inspect_prompt(selector):
+        # Explicitly opted-in watch only. Never transmit the sampled text.
+        tail = run('capture-pane', '-p', '-t', selector).rstrip().splitlines()[-8:]
+        prompt = re.compile(r'(?:\[y/n\]|\(y/n\)|would you like to (?:proceed|run)|do you want to (?:proceed|allow)|enter to confirm|是否(?:继续|允许|执行)|按回车确认)', re.I)
+        done = re.compile(r'^\s*(?:[✓✔✅]\s*)?(?:task completed(?: successfully)?|all tasks completed|任务已完成|全部任务已完成|所有任务已完成)[.!。！]?\s*$', re.I)
+        return dict(waiting=any(prompt.search(line[:512]) for line in tail),
+               finished=any(done.fullmatch(line[:512]) for line in tail))
+    if action in ('buffer-info', 'buffer-read'):
+        import time, base64
+        # tmux buffers are server-wide, not pane-local. Inspect metadata first;
+        # never export the contents until the user confirms the specific buffer.
+        def latest():
+            rows = run('list-buffers', '-F', '#{buffer_name}|#{buffer_size}|#{buffer_created}').splitlines()
+            if not rows: result(error='tmux 暂无复制缓冲区，试试 Shift + 拖选')
+            parts = rows[0].split('|')
+            if len(parts) != 3 or not re.fullmatch(r'[\w.-]{1,128}', parts[0]) or not parts[1].isdigit():
+                result(error='无法确认 tmux 缓冲区')
+            return parts
+        buf, size, created = latest()
+        token = '|'.join((buf, size, created))
+        size = int(size)
+        if not 0 < size <= 8388608: result(error='tmux 缓冲区为空或超过 8 MiB，请分段复制')
+        item = dict(token=token, size=size, age=max(0, int(time.time()) - int(created)) if created.isdigit() else -1)
+        if action == 'buffer-read':
+            if wanted != focus or name != token: result(error='窗格或缓冲区已变化，请重新复制')
+            raw = subprocess.check_output(command + ['save-buffer', '-b', buf, '-'], stderr=subprocess.PIPE, timeout=5)
+            if len(raw) != size or '|'.join(latest()) != token: result(error='缓冲区已变化，请重新复制')
+            if b'\x00' in raw: result(error='无法复制二进制内容')
+            raw.decode('utf-8')
+            item['data'] = base64.b64encode(raw).decode('ascii')
+        result(focus=focus, path='', panes=[], clipboard=item)
+    if action == 'observe':
+        wanted_ids = json.loads(name)
+        if not isinstance(wanted_ids, dict) or len(wanted_ids) > 8: result(error='无效的关注清单')
+        samples = {}
+        fmt = identity + '|#{window_activity}|#{window_bell_flag}|#{pane_dead}|#{pane_dead_status}|#{pane_current_command}'
+        for line in run('list-panes', '-a', '-F', fmt).splitlines():
+            ident = line.split('|', 1)[0]
+            if ident not in wanted_ids: continue
+            sample = dict(line=line)
+            if wanted_ids[ident] is True:
+                _, sess, win, pane, _ = ident.split(':')
+                selector = sess + ':' + win + '.' + pane
+                try:
+                    if run('display-message', '-p', '-t', selector, identity) == ident:
+                        sample.update(inspect_prompt(selector))
+                except subprocess.SubprocessError: pass
+            samples[ident] = sample
+        result(focus=focus, path='', panes=[], samples=samples)
     if action == 'focus':
         # A pane may stay open while Codex exits back to a shell. Bind the draft
         # to its foreground program as well, and never paste into synchronized panes.
@@ -66,12 +115,7 @@ try:
     if run('display-message', '-p', '-t', selector, identity) != wanted:
         result(error='目标窗格已变化，请刷新')
     if action == 'prompt':
-        # Explicitly opted-in watch only. Never transmit the sampled text.
-        tail = run('capture-pane', '-p', '-t', selector).rstrip().splitlines()[-8:]
-        prompt = re.compile(r'(?:\[y/n\]|\(y/n\)|would you like to (?:proceed|run)|do you want to (?:proceed|allow)|enter to confirm|是否(?:继续|允许|执行)|按回车确认)', re.I)
-        done = re.compile(r'^\s*(?:[✓✔✅]\s*)?(?:task completed(?: successfully)?|all tasks completed|任务已完成|全部任务已完成|所有任务已完成)[.!。！]?\s*$', re.I)
-        result(focus=focus, path='', panes=[], waiting=any(prompt.search(line[:512]) for line in tail),
-               finished=any(done.fullmatch(line[:512]) for line in tail))
+        result(focus=focus, path='', panes=[], **inspect_prompt(selector))
     if action.startswith('rename-') or action == 'new-session':
         if not re.fullmatch(r'[\w][\w -]{0,47}', name): result(error='名称只允许字母、数字、中文、下划线、空格和短横线')
     if action == 'jump':

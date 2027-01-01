@@ -14,7 +14,6 @@ export class CopyPasteContextMenu extends TabContextMenuItemProvider {
     weight = -10
 
     constructor (
-        private notifications: NotificationsService,
         private translate: TranslateService,
     ) {
         super()
@@ -28,12 +27,7 @@ export class CopyPasteContextMenu extends TabContextMenuItemProvider {
             return [
                 {
                     label: this.translate.instant('Copy'),
-                    click: (): void => {
-                        setTimeout(() => {
-                            tab.frontend?.copySelection()
-                            this.notifications.notice(this.translate.instant('Copied'))
-                        })
-                    },
+                    click: () => { tab.copyTerminalSelection() },
                 },
                 {
                     label: this.translate.instant('Paste'),

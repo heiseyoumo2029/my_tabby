@@ -68,7 +68,11 @@ export abstract class Frontend {
     detach (host: HTMLElement): void { } // eslint-disable-line
 
     abstract getSelection (): string
-    abstract copySelection (): void
+    abstract copySelection (text?: string): boolean|void
+    hasSelection (): boolean { return !!this.getSelection() }
+    recentRemoteDrag (): boolean { return false }
+    forgetRemoteDrag (): void {}
+    repaint (): void {}
     abstract selectAll (): void
     abstract clearSelection (): void
     focusNow (): void { this.focus() }

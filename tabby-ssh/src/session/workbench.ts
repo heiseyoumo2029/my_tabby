@@ -11,13 +11,15 @@ export interface WorkPane {
     dead: boolean
 }
 
-export type WorkAction = 'list'|'focus'|'prompt'|'jump'|'new-session'|'new-window'|'split-window'|
+export type WorkAction = 'observe'|'buffer-info'|'buffer-read'|'list'|'focus'|'prompt'|'jump'|'new-session'|'new-window'|'split-window'|
     'rename-session'|'rename-window'|'rename-pane'|'kill-session'|'kill-window'|'kill-pane'
 
 export interface WorkSnapshot {
     panes: WorkPane[]
     focus: string
     guard?: string
+    samples?: Record<string, { line: string, waiting?: boolean, finished?: boolean }>
+    clipboard?: { token: string, size: number, age: number, data?: string }
     waiting?: boolean
     finished?: boolean
     path: string
