@@ -294,7 +294,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             }
             if (recent && item.age > 15) { throw new Error('未发现刚复制的 tmux 内容；可按住 Shift 拖选后复制') }
             const answer = await this.platform.showMessageBox({
-                type: 'question', message: '复制此 tmux 服务器的最新缓冲区到本机？',
+                type: 'warning', message: '复制此 tmux 服务器的最新缓冲区到本机？',
                 detail: this.profile.options.host + ' · ' + item.size.toLocaleString() + ' 字节 · ' +
                     (item.age >= 0 ? item.age + ' 秒前' : '时间未知') +
                     '\n缓冲区由同一 tmux 服务器的客户端共享，不一定来自当前窗格。只复制可信的文本。',
