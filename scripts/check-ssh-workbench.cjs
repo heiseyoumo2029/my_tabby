@@ -115,6 +115,22 @@ module.exports = async function checkWorkbench () {
         check(root.querySelector('textarea').selectionEnd === 2, 'Pane search failed')
     } finally { reader.close() }
     await flush()
+    const remote = open('ssh-remote-editor', { path: '/docs/demo.md', live: () => false })
+    try {
+        await flush()
+        const ui = remote.componentInstance
+        ui.mount({path:'/docs/demo.md', original:'old', text:'# Demo', line:1, eol:'\\n', bom:false})
+        await flush()
+        const root = document.querySelector('ssh-remote-editor')
+        check(root.querySelector('.cm-editor')?.textContent.includes('Demo'), 'CodeMirror did not mount')
+        click(root, 'Markdown 预览')
+        await flush()
+        check(root.querySelector('article h1')?.textContent === 'Demo', 'Editor preview failed')
+        click(root, '保存前比较')
+        await flush()
+        check(root.querySelector('.comparison .added') && root.querySelector('.comparison .removed'), 'Missing save diff')
+    } finally { remote.close() }
+    await flush()
     const editor = open('ssh-composer', { tab })
     try {
         await flush()

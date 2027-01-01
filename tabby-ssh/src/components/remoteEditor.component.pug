@@ -1,0 +1,28 @@
+.modal-header
+    h4.modal-title 远程编辑 · UTF-8
+    button.btn.btn-link(type='button', (click)='close()', [disabled]='busy', aria-label='关闭') ×
+.modal-body
+    .d-flex.gap-1.flex-wrap.mb-2
+        .btn-group(*ngFor='let d of documents')
+            button.btn.btn-sm.btn-secondary(type='button', [title]='d.path', [class.active]='current === d', (click)='open(d.path)', [disabled]='busy') {{d.text !== d.original ? "● " : ""}}{{d.path.split("/").pop()}}
+            button.btn.btn-sm.btn-link(type='button', (click)='close(d)', [disabled]='busy', aria-label='关闭文档') ×
+        select.form-select.form-select-sm.w-auto.ms-auto(*ngIf='available.length', #files, (change)='open(files.value); files.selectedIndex=0', [disabled]='busy', aria-label='打开同目录文件')
+            option(value='') ＋ 同目录文件
+            option(*ngFor='let f of available', [value]='f.fullPath') {{f.name}}
+    small.d-block.text-break {{current?.path || path}} · Ctrl+F 查找/替换 · Ctrl+S 保存
+    .editor-wrap
+        div(#host)
+        article.markdown-document(*ngIf='preview', [innerHTML]='html')
+    .text-warning.text-break(role='alert') {{error}}
+    .text-break(role='status') {{busy ? '处理中…' : message}}
+    pre.comparison(*ngIf='diff')
+        span(*ngFor='let change of diff', [class.added]='change.added', [class.removed]='change.removed') {{change.value}}
+.modal-footer
+    input.form-control.form-control-sm.w-auto(type='number', min='1', [(ngModel)]='line', aria-label='行号', (keydown.enter)='go()')
+    button.btn.btn-sm.btn-secondary(type='button', (click)='go()') 跳行
+    button.btn.btn-sm.btn-secondary(type='button', [disabled]='busy || !current', (click)='preview = !preview; render()') Markdown 预览
+    label.ms-auto
+        input.me-1(type='checkbox', [(ngModel)]='backup', [disabled]='busy')
+        | 备份原文件
+    button.btn.btn-secondary(type='button', [disabled]='busy || !current', (click)='open(current!.path,true)') 重载
+    button.btn.btn-primary(type='button', [disabled]='busy || !current || current.text === current.original', (click)='save()') {{diff ? "确认保存…" : "保存前比较"}}

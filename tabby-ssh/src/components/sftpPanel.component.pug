@@ -129,6 +129,8 @@ ng-container(*ngIf='preview as file')
     .preview-nav
         button.btn.btn-sm.btn-secondary.preview-back(type='button', (click)='backToFiles()', translate) Back to files
         strong.text-truncate.me-auto([title]='file.name') {{file.name}}
+        button.btn.btn-sm.btn-link(type='button', *ngIf='supportsText(file) && file.size <= 524288', (click)='openTextTool(file,false)') 编辑
+        button.btn.btn-sm.btn-link(type='button', *ngIf='supportsText(file)', (click)='openTextTool(file,true)') 日志
         button.btn.btn-sm.btn-link(type='button', (click)='downloadItem(file)', translate) Download
     .body.preview-body
         sftp-preview([item]='file', [sftp]='sftp', [line]='previewLine', (follow)='followLink($event)')
@@ -165,7 +167,7 @@ ng-container(*ngIf='preview as file')
                 *ngFor='let item of visibleFiles; trackBy: rowKey',
                 [title]='item.name',
                 (contextmenu)='showContextMenu(item, $event)',
-                [class.active]='selectedFile === item.fullPath'
+                [class.active]='selectedFile === item.fullPath',
                 (click)='selectedFile = item.fullPath; open(item, fileRow)'
             )
                 i.fa-fw([class]='getIcon(item)')

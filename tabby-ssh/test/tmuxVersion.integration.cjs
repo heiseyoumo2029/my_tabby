@@ -64,6 +64,35 @@ async function main () {
             throw new Error(`test SSH authentication failed: ${JSON.stringify(connection)}`)
         }
         query.ssh = connection
+        const filesApi = {}
+        Function('exports','require',ts.transpileModule(fs.readFileSync('tabby-ssh/src/session/remoteFiles.ts','utf8'), {
+            compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+        }).outputText)(filesApi, require)
+        const txt = path.join(first, "编辑 ' test.md")
+        const original = Buffer.from('\ufeffa\r\nb\r\n')
+        fs.writeFileSync(txt, original, {mode:0o640})
+        const operate = params => filesApi.remoteFile(connection, {path:txt, ...params})
+        const read = await operate({op:'read'})
+        assert.deepEqual(filesApi.editableText(read.data),{text:'a\nb\n',eol:'\r\n',bom:true})
+        assert.throws(() => filesApi.editableText(Buffer.from([0xff,0x81]).toString('base64')))
+        const replacement = Buffer.from('内容\n'.repeat(60000))
+        const update = {op:'save',digest:read.digest,token:read.token,data:replacement.toString('base64'),backup:true}
+        const saved = await operate(update)
+        assert.deepEqual(fs.readFileSync(txt),replacement)
+        assert.deepEqual(fs.readFileSync(saved.backup),original)
+        assert.equal(fs.statSync(txt).mode & 0o777,0o640)
+        assert.equal(fs.statSync(saved.backup).mode & 0o777,0o600)
+        await assert.rejects(operate(update),/修改/)
+        const tail = await operate({op:'log',offset:-1})
+        assert.deepEqual(Buffer.from(tail.data,'base64'),replacement.subarray(-65536))
+        const slice = await operate({op:'log',offset:12,limit:30})
+        assert.deepEqual(Buffer.from(slice.data,'base64'),replacement.subarray(12,42))
+        const link = path.join(first,'link')
+        fs.symlinkSync(txt,link)
+        await assert.rejects(operate({op:'read',path:link}),/链接/)
+        fs.renameSync(txt,txt+'.old')
+        fs.writeFileSync(txt,'after rotation\n')
+        assert.notEqual((await operate({op:'log',offset:-1})).id, tail.id)
         const lines = (await query.queryTmux()).trim().split('\n')
         assert.equal(lines.length, 2)
         const panes = lines.map(line => {

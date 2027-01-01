@@ -1,4 +1,6 @@
 import { WorkbenchCommands } from './workbenchCommands'
+import { LogReaderComponent } from './components/logReader.component'
+import { RemoteEditorComponent } from './components/remoteEditor.component'
 import { PaneReaderComponent } from './components/paneReader.component'
 import { MarkdownReaderComponent } from './components/markdownReader.component'
 import { ProjectsComponent } from './components/projects.component'
@@ -69,6 +71,8 @@ import { SFTPTransferDestinationModalComponent } from './components/sftpTransfer
         ThemePickerComponent,
         WorkbenchComponent,
         PaneReaderComponent,
+        LogReaderComponent,
+        RemoteEditorComponent,
         ProjectsComponent,
         DualFilesComponent,
         DocumentPickerComponent,

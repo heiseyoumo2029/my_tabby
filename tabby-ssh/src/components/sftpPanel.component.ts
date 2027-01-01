@@ -1,4 +1,6 @@
 import * as C from 'constants'
+import { RemoteEditorComponent } from './remoteEditor.component'
+import { LogReaderComponent } from './logReader.component'
 import { posix as path } from 'path'
 import { Component, Input, Output, EventEmitter, Inject, Optional, ElementRef, HostListener } from '@angular/core'
 import { ConfigService, FileUpload, FileDownload, DirectoryUpload, DirectoryDownload, MenuItemOptions, NotificationsService, PlatformService, TranslateService } from 'tabby-core'
@@ -266,7 +268,8 @@ export class SFTPPanelComponent {
     get canGoBack (): boolean { return this.cursor > 0 }
     get canGoForward (): boolean { return this.cursor + 1 < this.history.length }
 
-    ngOnDestroy (): void { clearTimeout(this.filterTimer); this.navigationVersion++ }
+    private disposedPanel = false
+    ngOnDestroy (): void { this.disposedPanel = true; clearTimeout(this.filterTimer); this.navigationVersion++ }
 
     navigate (newPath: string, fallbackOnError = true): Promise<void> {
         return this.showLocation({ path: newPath, file: null }, null, true, fallbackOnError)
@@ -726,13 +729,43 @@ export class SFTPPanelComponent {
         await this.resumableProvider?.startResumableUpload?.(this)
     }
 
+    supportsText (file: SFTPFile): boolean {
+        return !!file.isRegular && !file.isSymlink && [null,'code','markdown'].includes(previewType(file.name))
+    }
+
+    openTextTool (item: SFTPFile, log: boolean): void {
+        if (!this.supportsText(item) || this.ngbModal.hasOpenModals()) { return }
+        const session = this.session, client = session.ssh, shell = this.shellSession
+        const modal = this.ngbModal.open(log ? LogReaderComponent : RemoteEditorComponent,
+            { size: 'xl', backdrop: 'static', keyboard: log })
+        Object.assign(modal.componentInstance, { ssh: client, path: item.fullPath,
+            available: this.fileList?.filter(f => this.supportsText(f) && f.size <= 524288).slice(0,300) ?? [],
+            live: () => !this.disposedPanel && session.open && session === this.session && client === session.ssh &&
+                shell === this.shellSession && !!shell?.open })
+        modal.closed.subscribe(() => {
+            if (log || this.disposedPanel || this.session !== session || this.shellSession !== shell) { return }
+            if (!this.preview) { void this.navigate(this.path, false) }
+            else if (this.preview.fullPath === item.fullPath) {
+                const old = this.preview
+                void this.sftp.stat(item.fullPath).then(latest => {
+                    if (old === this.preview && !this.disposedPanel) { this.preview = latest }
+                }).catch(() => null)
+            }
+        })
+    }
+
     async buildContextMenu (item: SFTPFile): Promise<MenuItemOptions[]> {
         let items: MenuItemOptions[] = []
         for (const section of await Promise.all(this.contextMenuProviders.map(x => x.getItems(item, this)))) {
             items.push({ type: 'separator' })
             items = items.concat(section)
         }
-        return items.slice(1)
+        const menu = items.slice(1)
+        if (this.supportsText(item)) {
+            menu.unshift({ label: '分段日志 / 实时跟随…', click: () => this.openTextTool(item, true) })
+            if (item.size <= 524288) { menu.unshift({ label: '编辑文本…', click: () => this.openTextTool(item, false) }) }
+        }
+        return menu
     }
 
     async showContextMenu (item: SFTPFile, event: MouseEvent): Promise<void> {
