@@ -17,6 +17,7 @@
             .size {{transfer.getSize()|filesize}}
             .speed(*ngIf='transfer.getSpeed()') {{transfer.getSpeed()|filesize}}/s
 
+    button.btn.btn-link(type='button', *ngIf='transfer.canExportCheckpoint()', (click)='$event.stopPropagation(); transfer.exportCheckpoint()') 保存断点
     button.btn.btn-link(type='button', *ngIf='transfer.getControlLabel() as label', (click)='$event.stopPropagation(); transfer.control()') {{label}}
     button.btn.btn-link(
         *ngIf='!transfer.isComplete()',

@@ -1,6 +1,7 @@
 import { Component, ElementRef, HostListener, ViewChild } from '@angular/core'
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
 import { HotkeysService, PlatformService } from 'tabby-core'
+import { diffLines } from 'diff'
 import type { EditorView } from '@codemirror/view'
 import type { AuthenticatedSSHClient } from 'russh'
 import { editableText, remoteFile } from '../session/remoteFiles'
@@ -151,8 +152,9 @@ export class RemoteEditorComponent {
             const data = Buffer.from((doc.bom ? '\ufeff' : '') + text.replace(/\n/g,doc.eol))
             if (data.length > 524288 || data.includes(0)) { throw new Error('保存上限 512 KiB，不能含 NUL') }
             if (!this.diff) {
-                const changes = require('diff').diffLines(doc.original, text, { timeout: 250, maxEditLength: 1500 })
-                this.diff = changes?.length <= 3000 ? changes : [{ value: '差异过多，请检查完整内容后再保存' }]
+                const changes = diffLines(doc.original, text, { timeout: 250, maxEditLength: 1500 })
+                this.diff = changes && changes.length <= 3000 ? changes :
+                    [{ value:doc.original, removed:true }, { value:text, added:true }]
                 this.message = '请检查下方差异，再次按保存确认写入'
                 return
             }

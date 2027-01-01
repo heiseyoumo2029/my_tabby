@@ -28,7 +28,28 @@ async function readBlock (file: fs.FileHandle, pos: number, length: number): Pro
     return data
 }
 
-/** Window-local checkpoint. Only acknowledged bytes enter the running source digest. */
+export interface Checkpoint {
+    direction: Direction
+    local: string
+    remote: string
+    token: string
+    stageId: string
+    sourceStamp: string
+    size: number
+    offset: number
+    digest: string
+}
+
+export function checkedCheckpoint (item: Checkpoint): Checkpoint {
+    must(item && ['upload','download'].includes(item.direction) && typeof item.local === 'string' && path.isAbsolute(item.local) &&
+        typeof item.remote === 'string' && path.posix.isAbsolute(item.remote) && !/[\x00-\x1f]/.test(item.local + item.remote) &&
+        /^[0-9a-f]{32}$/.test(item.token) && /^\d+:\d+$/.test(item.stageId) && /^\d+:\d+:\d+:-?\d+:-?\d+$/.test(item.sourceStamp) &&
+        Number.isSafeInteger(item.size) && Number.isSafeInteger(item.offset) && item.offset > 0 && item.offset <= item.size &&
+        (item.offset === item.size || item.offset % BLOCK === 0) && /^[a-f0-9]{64}$/.test(item.digest), '断点信息无效')
+    return item
+}
+
+/** Only acknowledged bytes enter the running source digest. */
 export class ResumableTransfer extends FileTransfer {
     private token = randomBytes(16).toString('hex')
     private stage = path.join(path.dirname(this.local), '.tabby-' + this.token + '.part')
@@ -37,6 +58,55 @@ export class ResumableTransfer extends FileTransfer {
     private size = 0
     private hash = createHash('sha256')
     private busy = false
+    private exporting = false
+    private resumeDigest = ''
+    private verifyRemote = false
+    saveRecord?: (state: Checkpoint) => Promise<boolean>
+
+    checkpoint (): Checkpoint {
+        must(!this.busy && !this.isComplete() && !this.isCancelled() && !this.resumeDigest, '请先暂停并完成断点验证')
+        return checkedCheckpoint({direction:this.direction, local:this.local, remote:this.remote, token:this.token,
+            stageId:this.stageId, sourceStamp:this.sourceStamp, size:this.size, offset:this.getCompletedBytes(),
+            digest:this.hash.copy().digest('hex')})
+    }
+
+    restore (item: Checkpoint): void {
+        checkedCheckpoint(item)
+        must(!this.busy && !this.stageId && item.local === this.local && item.remote === this.remote && item.direction === this.direction, '断点目标不匹配')
+        this.token = item.token
+        this.stage = path.join(path.dirname(this.local), '.tabby-' + this.token + '.part')
+        this.stageId = item.stageId
+        this.sourceStamp = item.sourceStamp
+        this.size = item.size
+        this.resumeDigest = item.digest
+        this.verifyRemote = !this.isDownload()
+        this.increaseProgress(item.offset)
+    }
+
+    canExportCheckpoint (): boolean {
+        return !!this.saveRecord && !this.busy && !this.exporting && !!this.stageId && this.getCompletedBytes() > 0 &&
+            !this.resumeDigest && !this.isComplete() && !this.isCancelled()
+    }
+    async exportCheckpoint (): Promise<void> {
+        if (!this.canExportCheckpoint()) { return }
+        this.exporting = true
+        try {
+            if (await this.saveRecord!(this.checkpoint())) { this.setStatus('已保存加密断点 · 请勿取消或删除临时文件') }
+        } catch (e) { this.report(e.message) } finally { this.exporting = false }
+    }
+
+    private async rehash (file: fs.FileHandle): Promise<void> {
+        this.setStatus('核对已传部分')
+        const hash = createHash('sha256')
+        const offset = this.getCompletedBytes()
+        for (let i = 0; i < offset; i += BLOCK) {
+            must(!this.paused && !this.isCancelled(),'断点验证已暂停')
+            hash.update(await readBlock(file,i,Math.min(BLOCK,offset-i)))
+        }
+        must(hash.copy().digest('hex') === this.resumeDigest,'断点前缀校验失败')
+        this.hash = hash
+        this.resumeDigest = ''
+    }
     private paused = false
     private committing = false
     private peer?: TransferPeer
@@ -51,10 +121,10 @@ export class ResumableTransfer extends FileTransfer {
     getSize (): number { return this.size }
     isDownload (): boolean { return this.direction === 'download' }
     getLocalPath (): string|null { return this.isDownload() && this.isComplete() ? this.local : null }
-    canRemove (): boolean { return !this.committing }
+    canRemove (): boolean { return !this.committing && !this.exporting }
     isComplete (): boolean { return this.getCompleted() }
     getControlLabel (): string {
-        if (this.isComplete() || this.isCancelled() || this.committing) { return '' }
+        if (this.isComplete() || this.isCancelled() || this.committing || this.exporting) { return '' }
         return this.busy ? (this.paused ? '' : '暂停') : '继续'
     }
 
@@ -96,7 +166,7 @@ export class ResumableTransfer extends FileTransfer {
     }
 
     async run (): Promise<void> {
-        if (this.busy || this.isComplete() || this.isCancelled()) { return }
+        if (this.busy || this.exporting || this.isComplete() || this.isCancelled()) { return }
         this.busy = true
         this.paused = false
         this.setStatus('正在连接')
@@ -125,6 +195,7 @@ export class ResumableTransfer extends FileTransfer {
             if (!down) {
                 file = await fs.open(this.local, constants.O_RDONLY | nofollow | (constants.O_NONBLOCK ?? 0))
                 this.checkSource(await localInfo(file))
+                if (this.resumeDigest) { await this.rehash(file) }
             } else {
                 // Refuse even a dangling symlink; final publication also checks atomically.
                 await fs.lstat(this.local).then(() => { throw new Error('目标文件已存在，请另选文件名') },
@@ -159,8 +230,16 @@ export class ResumableTransfer extends FileTransfer {
             }
             const offset = this.getCompletedBytes()
             must(stage.size >= offset && stage.size <= Math.min(this.size, offset + BLOCK), '临时文件大小与断点不一致')
-            if (down) { must(local.links === 1, '临时文件不再独占') }
+            if (down) {
+                must(local.links === 1, '临时文件不再独占')
+                if (this.resumeDigest) { await this.rehash(file!) }
+            }
 
+            if (this.verifyRemote) {
+                const digest = await peer.request({ op:'prefix', size:offset }, true)
+                must(digest === this.hash.copy().digest('hex'), '远端断点前缀校验失败')
+                this.verifyRemote = false
+            }
             this.setStatus(down ? '下载中' : '上传中')
             while (!this.paused && this.getCompletedBytes() < this.size) {
                 const pos = this.getCompletedBytes()

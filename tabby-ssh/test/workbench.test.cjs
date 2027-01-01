@@ -24,6 +24,20 @@ const { WorkbenchComponent } = load('components/workbench.component', {
     './sshTab.component': {}, '../session/workbench': ops, './projects.component': {}, './dualFiles.component': {},
 })
 
+test('context basket bounds and separates chips, supports path-only export and literal fences', () => {
+    const basket = new ops.ContextBasket()
+    basket.add('/docs/a.txt','/docs/a.txt','/docs/a.txt')
+    basket.add('/docs/a.txt','/docs/a.txt','/docs/a.txt')
+    basket.add('example','a\n~~~\nb')
+    assert.equal(basket.clips.length,2)
+    assert.equal(basket.format(true),'/docs/a.txt')
+    assert.match(basket.format(),/~~~~\na\n~~~\nb\n~~~~/)
+    basket.clips[1].picked=false
+    assert.equal(basket.format(),'/docs/a.txt')
+    assert.throws(() => basket.add('ctl','a\u001b'))
+    assert.throws(() => basket.add('large','x'.repeat(60001)))
+})
+
 test('pending tasks support snoozing, bounded events, no false completion and explicit reads', () => {
     const box = new ops.TaskInbox()
     box.record('所在窗口已安静 60 秒（非完成信号）', 1)
@@ -66,7 +80,7 @@ test('recent order crosses hosts; task navigation only acknowledges the selected
 
 test('two-pane scheduler yields capacity only at safe boundaries, then requeues fairly', async () => {
     const { enqueue, DualFilesComponent } = load('components/dualFiles.component', {
-        '@angular/core': angular, path, './sshTab.component': {}, 'tabby-core': {}, '../session/tabTransfer': {},
+        '../session/directoryDiff': {}, '@angular/core': angular, path, './sshTab.component': {}, 'tabby-core': {}, '../session/tabTransfer': {},
     })
     const ui = new DualFilesComponent()
     ui.setLimits(2,1)
@@ -235,7 +249,7 @@ test('two-pane copy binds both live sessions and never writes after cancellation
     let writes = 0, confirms = 0, response = 0, replace = false
     const file = { fullPath: '/docs/a.md', name: 'a.md', isRegular: true, isDirectory: false, modified: new Date(), size: 4 }
     const { DualFilesComponent } = load('components/dualFiles.component', {
-        '@angular/core': angular, path, './sshTab.component': { SSHTabComponent: SSH },
+        '../session/directoryDiff': {}, '@angular/core': angular, path, './sshTab.component': { SSHTabComponent: SSH },
         'tabby-core': { SplitTabComponent: class {}, FileTransfer: { during: async (task, name, fn) => fn() } },
         '../session/tabTransfer': { TabFileTransfer: class { isCancelled () { return false } enablePause () {} setStatus () {} async run (a,b,path) { assert.equal(path, '/out/a.md'); writes++ } } },
     })

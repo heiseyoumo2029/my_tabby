@@ -17,6 +17,33 @@ def operate():
     with os.fdopen(os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
         s = os.fstat(f.fileno())
         if not stat.S_ISREG(s.st_mode): raise ValueError('不是普通文件')
+        if req['op'] == 'replace':
+            temp = req['temp']
+            if os.path.dirname(temp) != os.path.dirname(p) or not os.path.basename(temp).startswith('.tabby-sync-'):
+                raise ValueError('同步临时路径无效')
+            if s.st_uid != os.geteuid() or s.st_nlink != 1 or s.st_mode & 0o7000 or os.listxattr(f.fileno()):
+                raise ValueError('不能安全保留文件元数据')
+            def hash_stream(stream):
+                h = hashlib.sha256()
+                for chunk in iter(lambda:stream.read(262144), b''): h.update(chunk)
+                return h.hexdigest()
+            with os.fdopen(os.open(temp,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as incoming:
+                t = os.fstat(incoming.fileno())
+                if not stat.S_ISREG(t.st_mode) or t.st_nlink != 1 or t.st_uid != os.geteuid():
+                    raise ValueError('无效同步文件')
+                if hash_stream(f) != req['digest'] or hash_stream(incoming) != req['incoming']:
+                    raise ValueError('同步期间内容已变化')
+                if stamp(os.lstat(p)) != stamp(s) or stamp(os.lstat(temp)) != stamp(t):
+                    raise ValueError('同步期间文件已变化')
+                os.fchown(incoming.fileno(), -1, s.st_gid)
+                os.fchmod(incoming.fileno(), stat.S_IMODE(s.st_mode))
+                os.fsync(incoming.fileno())
+                backup = p + '.tabby-backup-' + secrets.token_hex(6)
+                os.link(p,backup,follow_symlinks=False)
+                if not os.path.samestat(s,os.lstat(backup)) or not os.path.samestat(s,os.lstat(p)) or not os.path.samestat(t,os.lstat(temp)):
+                    raise ValueError('同步目标已变化，请检查备份')
+                os.replace(temp,p)
+                return dict(digest=req['incoming'],token=json.dumps(stamp(os.lstat(p))),backup=backup)
         if req['op'] == 'log':
             start = req['offset']
             if not isinstance(start, int) or start < -1: raise ValueError('无效偏移')
@@ -65,7 +92,7 @@ except Exception as e:
 print('TABBY_FILE:' + json.dumps(response))
 `
 
-type Request = { path: string } & ({ op: 'read' } | { op: 'save', digest: string, token: string, data: string, backup: boolean } |
+type Request = { path: string } & ({ op: 'read' } | { op: 'replace', digest: string, temp: string, incoming: string } | { op: 'save', digest: string, token: string, data: string, backup: boolean } |
     { op: 'log', offset: number, limit?: number })
 interface FileResult { data: string, digest: string, token: string, backup: string, id: string, size: number, offset: number, mtime: string }
 
@@ -101,7 +128,7 @@ export async function remoteFile (ssh: AuthenticatedSSHClient, request: Request)
         if (!line) { throw new Error('需要 Linux Python 3 和 SSH exec，且 SFTP 与终端路径一致') }
         const info = JSON.parse(line.slice(11))
         if (info.error) { throw new Error(String(info.error)) }
-        if (request.op !== 'save' && typeof info.data !== 'string') { throw new Error('文件响应无效') }
+        if ((request.op === 'read' || request.op === 'log') && typeof info.data !== 'string') { throw new Error('文件响应无效') }
         if (request.op === 'log') {
             if (!Number.isSafeInteger(info.offset) || info.offset < 0 || !Number.isSafeInteger(info.size) ||
                 info.size < 0 || !/^\d+:\d+$/.test(info.id) || info.data.length > 87400) { throw new Error('日志范围无效') }

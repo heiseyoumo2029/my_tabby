@@ -13,6 +13,33 @@
         select.form-select.form-select-sm.w-auto(aria-label='每主机并发', [ngModel]='limits[1]', (ngModelChange)='setLimits(limits[0],$event)')
             option(*ngFor='let n of [1,2,3,4,5,6,7,8]', [ngValue]='n') {{n}}
         small 暂停在下一个传输边界释放名额，继续时重新排队。
+    .d-flex.gap-2.align-items-center.flex-wrap.mb-2
+        input.form-control.form-control-sm.flex-fill.w-auto(placeholder='排除名称或 *.后缀，逗号分隔', aria-label='排除规则', [(ngModel)]='exclusions', (ngModelChange)='clearPlan()', [disabled]='busy')
+        label
+            input.me-1(type='checkbox', [(ngModel)]='verify', (ngModelChange)='clearPlan()', [disabled]='busy')
+            | 全量 SHA-256
+        button.btn.btn-sm.btn-secondary(type='button', [disabled]='busy || !sides[0].sftp || !sides[1].sftp', (click)='compare()') 递归比较 →
+        button.btn.btn-sm.btn-warning(*ngIf='scanning', type='button', (click)='cancelScan()') 停止
+    .small.text-break(role='status') {{message}}
+    div(*ngIf='changes.length')
+        strong {{summary}}
+        .d-flex.gap-2.align-items-center.flex-wrap
+            label
+                input.me-1(type='checkbox', [(ngModel)]='changedOnly', (ngModelChange)='page = 0')
+                | 隐藏相同
+            button.btn.btn-sm.btn-link(*ngFor='let mode of ["新增","变更","全部","清空"]', [disabled]='busy', (click)='selectChanges(mode)') {{mode}}
+            button.btn.btn-sm.btn-primary([disabled]='busy', (click)='sync()') 同步已选…
+            button.btn.btn-sm.btn-link([disabled]='busy', (click)='clearPlan()') 收起
+            button.btn.btn-sm.btn-link([disabled]='!page', (click)='page = page-1') ‹
+            span {{page + 1}}
+            button.btn.btn-sm.btn-link([disabled]='visibleChanges.length < 100', (click)='page = page+1') ›
+        .change-list
+            .d-flex.gap-2.align-items-center(*ngFor='let change of visibleChanges')
+                label
+                    input.me-2(type='checkbox', [(ngModel)]='change.selected', [disabled]='busy || (change.kind !== "新增" && change.kind !== "变更")')
+                    | {{change.kind}} · {{change.name}}
+                button.btn.btn-sm.btn-link(*ngIf='change.kind === "变更"', [disabled]='busy', (click)='showDifference(change)') 查看差异
+        pre(*ngIf='delta') {{delta}}
     .panels
         .panel(*ngFor='let side of sides; index as i', (dragover)='$event.preventDefault()', (drop)='drop($event,side)', [class.drop]='dragging && dragging.from !== side')
             select.form-select.form-select-sm(aria-label='选择连接', [ngModel]='side.src', (ngModelChange)='change(side,$event)', [disabled]='busy')
@@ -22,14 +49,17 @@
                 button.btn.btn-secondary(type='button', (click)='load(side, side.path + "/..")', [disabled]='busy || !side.src') ↑
                 input.form-control(aria-label='目标绝对路径', [(ngModel)]='side.input', (keydown.enter)='load(side,side.input)', [disabled]='busy || !side.src')
                 button.btn.btn-secondary(type='button', (click)='load(side,side.input)', [disabled]='busy || !side.src') 进入
-            .text-break {{side.path}}
+            .d-flex.gap-2.align-items-center
+                small.text-break.me-auto {{side.path}}
+                button.btn.btn-sm.btn-secondary(*ngIf='side.selected.size', type='button', [disabled]='busy', (click)='batch(side)') {{i ? "←" : "→"}} 复制 {{side.selected.size}} 项
+                button.btn.btn-sm.btn-link(*ngIf='side.selected.size', [disabled]='busy', (click)='side.selected.clear(); side.anchor = undefined') 清除
             small.text-warning.text-break {{side.error}}
             .entries(#viewport, (scroll)='windowFiles(side,viewport)')
                 p(*ngIf='side.loading') 加载中…
                 div([style.height.px]='side.offset * 40')
-                .entry(*ngFor='let f of side.visible', [title]='f.name', [attr.draggable]='!f.isSymlink && !busy', (dragstart)='drag($event,side,f)', (dragend)='dragging = undefined')
-                    button.btn.btn-sm.btn-link(type='button', *ngIf='f.isDirectory', (click)='load(side,f.fullPath)', [disabled]='busy || f.isSymlink') 📁 {{f.name}}
-                    span(*ngIf='!f.isDirectory') {{f.name}}
+                .entry(*ngFor='let f of side.visible', [title]='f.name', [class.picked]='side.selected.has(f)', [attr.draggable]='!f.isSymlink && !busy', (dragstart)='drag($event,side,f)', (dragend)='dragging = undefined')
+                    input(type='checkbox', [attr.aria-label]='"选择 " + f.name', [checked]='side.selected.has(f)', (click)='pick(side,f,$event)', [disabled]='busy || f.isSymlink')
+                    button.name.btn.btn-sm.btn-link(type='button', *ngIf='f.isDirectory', (click)='$event.shiftKey || $event.ctrlKey || $event.metaKey ? pick(side,f,$event) : load(side,f.fullPath)', [disabled]='busy || f.isSymlink') 📁 {{f.name}}
+                    span.name(*ngIf='!f.isDirectory', (click)='pick(side,f,$event)') {{f.name}}
                     button.btn.btn-sm.btn-secondary(type='button', title='复制到另一栏', [disabled]='busy || f.isSymlink || side.loading || sides[1-i].loading || !sides[1-i].sftp', (click)='copy(side,f)') {{i ? "←" : "→"}}
                 div([style.height.px]='(side.files.length - side.offset - side.visible.length) * 40')
-    .mt-2.text-break(role='status') {{busy ? "处理中，可在文件传输面板查看进度" : message}}

@@ -1,3 +1,4 @@
+import type { ContextBasket } from '../session/workbench'
 import * as C from 'constants'
 import { RemoteEditorComponent } from './remoteEditor.component'
 import { LogReaderComponent } from './logReader.component'
@@ -43,6 +44,7 @@ class FolderFileDownload extends FileDownload {
     styleUrls: ['./sftpPanel.component.scss'],
 })
 export class SFTPPanelComponent {
+    @Input() basket?: ContextBasket
     @Input() layout: WorkspaceLayout = 'split'
     @Output() layoutChange = new EventEmitter<WorkspaceLayout>()
     preview: SFTPFile|null = null
@@ -725,8 +727,34 @@ export class SFTPPanelComponent {
         return this.contextMenuProviders.find(p => p.startResumableUpload)
     }
 
+    async restoreCheckpoint (): Promise<void> { await this.resumableProvider?.restoreCheckpoint?.(this) }
+
     async uploadResumable (): Promise<void> {
         await this.resumableProvider?.startResumableUpload?.(this)
+    }
+
+    async collect (item: SFTPFile, selection = false): Promise<void> {
+        const basket = this.basket
+        if (!basket) { return }
+        let text = item.fullPath
+        if (selection) {
+            const range = window.getSelection()
+            const root = this.host.nativeElement.querySelector('.preview-body')
+            if (!root || !range?.anchorNode || !range.focusNode || !root.contains(range.anchorNode) || !root.contains(range.focusNode)) {
+                this.notifications.error('请先在当前文本或 Markdown 中选择内容')
+                return
+            }
+            text = range.toString()
+        }
+        if (/(^|\/)(\.env(?:\.|$)|\.ssh\/|id_(rsa|ed25519)|credentials)|\.(key|pem|p12)$/i.test(item.fullPath)) {
+            const answer = await this.platform.showMessageBox({type:'warning', message:'文件名可能涉及敏感信息，仍加入本机草稿？',
+                detail:item.fullPath,buttons:['取消','加入'],cancelId:0,defaultId:0})
+            if (answer.response !== 1 || basket !== this.basket || this.disposedPanel) { return }
+        }
+        try {
+            basket.add(item.fullPath,text,item.fullPath)
+            this.notifications.notice('已加入草稿上下文（' + basket.clips.length + ' 项）')
+        } catch (e) { this.notifications.error(e.message) }
     }
 
     supportsText (file: SFTPFile): boolean {
@@ -761,6 +789,7 @@ export class SFTPPanelComponent {
             items = items.concat(section)
         }
         const menu = items.slice(1)
+        if (this.basket) { menu.unshift({ label: '路径加入草稿上下文', click: () => { void this.collect(item) } }) }
         if (this.supportsText(item)) {
             menu.unshift({ label: '分段日志 / 实时跟随…', click: () => this.openTextTool(item, true) })
             if (item.size <= 524288) { menu.unshift({ label: '编辑文本…', click: () => this.openTextTool(item, false) }) }

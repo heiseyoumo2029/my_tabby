@@ -93,6 +93,57 @@ async function main () {
         fs.renameSync(txt,txt+'.old')
         fs.writeFileSync(txt,'after rotation\n')
         assert.notEqual((await operate({op:'log',offset:-1})).id, tail.id)
+        // Exercise the real russh wrapper and two independent SFTP channels.
+        function sessionModule(name, replacements) {
+            const api = {}
+            const code = ts.transpileModule(fs.readFileSync('tabby-ssh/src/session/' + name + '.ts','utf8'), {
+                compilerOptions: {module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020},
+            }).outputText
+            Function('exports','require',code)(api, key => replacements[key] || require(key))
+            return api
+        }
+        const { SFTPSession } = sessionModule('sftp',{'tabby-core':{},russh:{...russh,SFTPFileType:{Directory:0, File:1, Symlink:2, Other:3}}})
+        const compare = sessionModule('directoryDiff',{'./remoteFiles':filesApi})
+        const trees = []
+        const clients = []
+        for (const name of ['left','right']) {
+            const root = path.join(temp,name)
+            fs.mkdirSync(root)
+            const client = await connection.activateSFTP(await connection.openSessionChannel())
+            clients.push(client)
+            trees.push({root,client:connection,sftp:new SFTPSession(client,{get:()=>({create:()=>({debug(){}})})})})
+        }
+        try {
+            const [a,b] = trees, check = () => {}
+            fs.mkdirSync(path.join(a.root,'sub'))
+            fs.writeFileSync(path.join(a.root,'sub','new.txt'),'new')
+            fs.writeFileSync(path.join(a.root,'sub','hidden.log'),'hidden')
+            fs.writeFileSync(path.join(a.root,'x'),'xyz')
+            fs.writeFileSync(path.join(b.root,'x'),'abc')
+            fs.writeFileSync(path.join(b.root,'target-only'),'do not delete')
+            fs.symlinkSync(txt,path.join(a.root,'symbolic'))
+            const scan = () => compare.compareTrees(a,b,'*.log',true,check)
+            const changes = await scan()
+            assert.equal(changes.find(c => c.name === 'symbolic').kind,'冲突')
+            assert(!changes.some(c => c.name.endsWith('.log')))
+            assert.equal(changes.find(c => c.name === 'x').kind,'变更')
+            await compare.applyChanges(a,b,changes,check,check)
+            assert.equal(fs.readFileSync(path.join(b.root,'x'),'utf8'),'abc')
+            assert.equal(fs.readFileSync(path.join(b.root,'sub','new.txt'),'utf8'),'new')
+            assert.equal(fs.existsSync(path.join(b.root,'sub','hidden.log')),false)
+            const changed = (await scan()).find(c => c.name === 'x')
+            changed.selected = true
+            fs.writeFileSync(path.join(b.root,'x'),'changed after compare')
+            await assert.rejects(compare.applyChanges(a,b,[changed],check,check))
+            const retry = (await scan()).find(c => c.name === 'x')
+            retry.selected = true
+            await compare.applyChanges(a,b,[retry],check,check)
+            assert.equal(fs.readFileSync(path.join(b.root,'x'),'utf8'),'xyz')
+            const backup = fs.readdirSync(b.root).find(s => s.startsWith('x.tabby-backup-'))
+            assert.equal(fs.readFileSync(path.join(b.root,backup),'utf8'),'changed after compare')
+            assert.equal(fs.readFileSync(path.join(b.root,'target-only'),'utf8'),'do not delete')
+            assert.equal(fs.readdirSync(b.root).some(s => s.startsWith('.tabby-sync-')),false)
+        } finally { for (const c of clients) await c.close() }
         const lines = (await query.queryTmux()).trim().split('\n')
         assert.equal(lines.length, 2)
         const panes = lines.map(line => {

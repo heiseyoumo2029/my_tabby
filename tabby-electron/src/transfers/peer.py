@@ -83,6 +83,18 @@ def serve():
         while True:
             req = receive()
             op = req['op']
+            if op == 'prefix' and upload:
+                remaining = req['size']
+                require(type(remaining) is int and 0 < remaining <= st.st_size, 'invalid prefix')
+                h = hashlib.sha256()
+                file.seek(0)
+                while remaining:
+                    chunk = file.read(min(remaining, BLOCK))
+                    require(chunk, 'prefix truncated')
+                    h.update(chunk)
+                    remaining -= len(chunk)
+                reply(h.hexdigest())
+                continue
             if op == 'pause':
                 file.close()  # release the lock before allowing immediate resume
                 reply(True)

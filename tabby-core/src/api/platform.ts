@@ -41,6 +41,8 @@ export abstract class FileTransfer {
 
     /** Optional transport-specific pause/resume action (plain transfers have none). */
     getControlLabel (): string { return '' }
+    canExportCheckpoint (): boolean { return false }
+    exportCheckpoint (): void { }
     control (): void { }
     canRemove (): boolean { return true }
     isDownload (): boolean { return this instanceof FileDownload || this instanceof DirectoryDownload }

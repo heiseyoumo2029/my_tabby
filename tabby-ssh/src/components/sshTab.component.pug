@@ -6,7 +6,7 @@ terminal-toolbar([tab]='this', [attr.data-toolbar]='config.store.ssh.toolbarMode
         span SFTP
     button.btn.btn-sm.btn-link([style.order]='toolOrder("draft")', [class.tool-hidden]='toolHidden("draft")', type='button', *ngIf='session?.open && !readOnly', (click)='openComposer()', title='多行输入编辑器')
         i.fas.fa-pen.me-1
-        span 草稿
+        span 草稿{{basket.clips.length ? ' · ' + basket.clips.length : ''}}
     button.btn.btn-sm.btn-warning(*ngIf='readOnly', (click)='toggleObservation()', title='解除只读；SFTP 独立') 只读 · 解锁
     strong([style.order]='toolOrder("address")', [class.tool-hidden]='toolHidden("address")',
         style='user-select: text; cursor: text;'
@@ -103,6 +103,7 @@ sftp-panel(
     [session]='sshSession!',
     [shellSession]='session',
     [quickDocument]='quickDocument',
+    [basket]='basket',
     [cwdDetectionAvailable]='session?.supportsWorkingDirectory() ?? false',
     (paneChosen)='focusPathTerminal()',
     (hidePanel)='hideFiles()',

@@ -7,7 +7,7 @@ import { DocumentPickerComponent } from './documentPicker.component'
 import { PaneReaderComponent } from './paneReader.component'
 import { SSHComposerComponent } from './sshComposer.component'
 import type { SFTPFile, SFTPSession } from '../session/sftp'
-import { TaskInbox, WorkPane, WorkSnapshot } from '../session/workbench'
+import { ContextBasket, TaskInbox, WorkPane, WorkSnapshot } from '../session/workbench'
 import { PaneAttention } from '../session/paneAttention'
 import { randomBytes } from 'crypto'
 import * as russh from 'russh'
@@ -120,6 +120,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             this.quickDocument = null
             this.recentDirectories = []
             this.paneVisits.clear()
+            this.basket = new ContextBasket()
             this.lastPanel = undefined
             this.frontend?.forgetRemoteDrag()
             this.workStatus = ''
@@ -466,6 +467,15 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         modal.hidden.subscribe(() => {
             if (!this.disposed && this.hasFocus && !this.fileLayout && !this.ngbModal.hasOpenModals()) { this.focusPathTerminal() }
         })
+    }
+
+    basket = new ContextBasket()
+    addSelection (): void {
+        const text = this.frontend?.getSelection() ?? ''
+        try {
+            this.basket.add('终端选区 · ' + this.profile.name,text)
+            this.notifications.notice('已加入上下文 · 草稿中查看')
+        } catch (e) { this.notifications.error(e.message) }
     }
 
     composerDraft = ''

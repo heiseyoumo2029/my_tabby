@@ -27,6 +27,20 @@ import type { SSHTabComponent } from './sshTab.component'
                     <button *ngIf="memo" class="btn btn-sm btn-secondary" (click)="insert(memo.value)" [disabled]="busy">Alt+{{i+1}} · {{memo.title}}</button>
                 </ng-container>
             </div>
+            <details class="mb-2" *ngIf="tab.basket as basket">
+                <summary>上下文 · {{basket.clips.length}} 项 / {{basket.length}} 字符（只保存在此连接）</summary>
+                <div style="max-height:20vh;overflow:auto">
+                    <div class="d-flex align-items-center gap-2" *ngFor="let c of basket.clips; let i=index">
+                        <input type="checkbox" [(ngModel)]="c.picked" [attr.aria-label]="c.label">
+                        <small class="text-truncate flex-fill" [title]="c.text.slice(0,500)">{{c.label}} · {{c.text.length}}</small>
+                        <button class="btn btn-sm btn-link" (click)="basket.remove(i)">移除</button>
+                    </div>
+                </div>
+                <button class="btn btn-sm btn-link" (mousedown)="$event.preventDefault()" (click)="tab.addSelection()">添加终端选区</button>
+                <button class="btn btn-sm btn-link" (click)="useBasket(true)">复制路径</button>
+                <button class="btn btn-sm btn-primary" (click)="useBasket(false)" [disabled]="busy || preview">插入勾选项</button>
+                <button class="btn btn-sm btn-link" (click)="basket.clips = []">清空</button>
+            </details>
             <textarea #editor ngbAutofocus class="form-control font-monospace" rows="12" maxlength="65536" (keydown)="shortcut($event)"
                 spellcheck="false" aria-label="当前标签草稿" [hidden]="preview" [(ngModel)]="text" [readOnly]="busy"
                 (compositionstart)="composing = true" (compositionend)="composing = false"
@@ -115,6 +129,14 @@ export class SSHComposerComponent implements OnDestroy {
         if (!event.repeat) { this.insert(memo.value) }
     }
 
+    useBasket (pathsOnly: boolean): void {
+        const text = this.tab.basket.format(pathsOnly)
+        if (!text) { this.error = '没有勾选可用内容'; return }
+        if (pathsOnly) { this.platform.setClipboard({ text }); return }
+        if (text.length + this.text.length + 2 > 65536) { this.error = '超出草稿长度，请减少选择'; return }
+        this.insert((this.text ? '\n' : '') + text + '\n')
+    }
+
     insert (value: string): void {
         if (!value || this.closed || this.text.length + value.length > 65536) { return }
         const el = this.editor.nativeElement
@@ -152,7 +174,10 @@ export class SSHComposerComponent implements OnDestroy {
             const sftp = await this.tab.sshSession!.openSFTP()
             if (!this.current()) { return }
             await sftp.uploadBuffer(path, data)
-            if (!this.closed) { this.insert(path) }
+            if (!this.closed && this.current()) {
+                this.insert(path)
+                this.tab.basket.add(file.name,path,path)
+            }
         } catch (e) { this.error = e.message } finally { this.busy = false }
     }
 

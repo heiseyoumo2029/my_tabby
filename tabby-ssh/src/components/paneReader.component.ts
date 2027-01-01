@@ -35,6 +35,7 @@ import type { SSHTabComponent } from './sshTab.component'
         <div class="modal-footer">
             <button class="btn btn-secondary" (click)="save(false)" [disabled]="!text || busy">保存 TXT</button>
             <button class="btn btn-secondary" (click)="save(true)" [disabled]="!text || busy">保存 Markdown</button>
+            <button class="btn btn-secondary" (click)="collect()" [disabled]="!text || busy">加入草稿上下文</button>
             <button class="btn btn-primary" (click)="copy()" [disabled]="!text || busy">复制选区 / 全文</button>
         </div>`,
 })
@@ -57,6 +58,7 @@ export class PaneReaderComponent {
 
     async ngOnInit (): Promise<void> {
         this.keys.disable()
+        this.basket = this.tab.basket
         const tab = this.tab, ssh = tab.sshSession, session = tab.session, channel = session?.shell
         const socket = tab.tmuxSocketPath, exe = tab.tmuxExecutablePath
         const live = () => !this.closed && ssh?.open && session?.open && tab.sshSession === ssh && tab.session === session &&
@@ -100,6 +102,16 @@ export class PaneReaderComponent {
         out.focus()
         out.setSelectionRange(index, index + this.query.length)
         out.scrollTop = (out.value.slice(0, index).split('\n').length - 1) * parseFloat(getComputedStyle(out).lineHeight)
+    }
+
+    private basket: SSHTabComponent['basket']
+    collect (): void {
+        if (this.basket !== this.tab.basket) { this.message = '连接已变化'; return }
+        const el = this.output.nativeElement
+        try {
+            this.basket.add('tmux ' + this.target, el.value.slice(el.selectionStart, el.selectionEnd) || this.text)
+            this.message = '已加入草稿上下文'
+        } catch (e) { this.message = e.message }
     }
 
     copy (): void {

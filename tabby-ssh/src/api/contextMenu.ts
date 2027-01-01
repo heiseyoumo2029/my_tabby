@@ -8,6 +8,7 @@ import { SFTPPanelComponent } from '../components/sftpPanel.component'
 export abstract class SFTPContextMenuItemProvider {
     weight = 0
 
+    restoreCheckpoint?: (panel: SFTPPanelComponent) => Promise<void>
     startResumableUpload?: (panel: SFTPPanelComponent) => Promise<void>
 
     abstract getItems (item: SFTPFile, panel: SFTPPanelComponent): Promise<MenuItemOptions[]>

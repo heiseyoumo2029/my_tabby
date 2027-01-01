@@ -119,7 +119,7 @@ module.exports = async function checkWorkbench () {
     try {
         await flush()
         const ui = remote.componentInstance
-        ui.mount({path:'/docs/demo.md', original:'old', text:'# Demo', line:1, eol:'\\n', bom:false})
+        ui.mount({path:'/docs/demo.md', original:'old', text:'# Demo', line:1, eol:'\n', bom:false})
         await flush()
         const root = document.querySelector('ssh-remote-editor')
         check(root.querySelector('.cm-editor')?.textContent.includes('Demo'), 'CodeMirror did not mount')
@@ -128,7 +128,7 @@ module.exports = async function checkWorkbench () {
         check(root.querySelector('article h1')?.textContent === 'Demo', 'Editor preview failed')
         click(root, '保存前比较')
         await flush()
-        check(root.querySelector('.comparison .added') && root.querySelector('.comparison .removed'), 'Missing save diff')
+        check(root.querySelector('.comparison .added') && root.querySelector('.comparison .removed'), 'Missing save diff: ' + JSON.stringify({error:ui.error, message:ui.message, changes:ui.diff, dom:root.querySelector('.comparison')?.outerHTML}).slice(0,1000))
     } finally { remote.close() }
     await flush()
     const editor = open('ssh-composer', { tab })

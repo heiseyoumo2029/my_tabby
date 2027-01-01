@@ -1,3 +1,4 @@
+import { applyChanges, Change, compareTrees, defaultExclusions, textDifference, Tree } from '../session/directoryDiff'
 import { Component, OnDestroy } from '@angular/core'
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
 import { AppService, FileTransfer, HotkeysService, PlatformService, SplitTabComponent } from 'tabby-core'
@@ -88,6 +89,8 @@ interface Side {
     input: string
     loading: boolean
     files: SFTPFile[]
+    selected: Set<SFTPFile>
+    anchor?: SFTPFile
     visible: SFTPFile[]
     offset: number
     viewport?: HTMLElement
@@ -103,14 +106,18 @@ interface Side {
         .entries { height:48vh; overflow:auto; }
         .entry { height:40px; display:flex; align-items:center; gap:.25rem; border-bottom:1px solid #8883; padding:.25rem; }
         .entry[draggable=true] { cursor:grab; }
-        .entry > :first-child { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
+        .entry > .name { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
+        .change-list { overflow:auto; max-height:28vh; }
+        .change-list label { display:block; overflow-wrap:anywhere; }
+        .entry.picked { background:#448aff2f; }
+        pre { max-height:22vh; user-select:text; }
         .drop { outline:2px dashed var(--bs-primary); }
         @media (max-width:600px) { .panels { grid-template-columns:1fr; } .entries { height:20vh; } }
     `],
 })
 export class DualFilesComponent implements OnDestroy {
     sources: Source[] = []
-    sides: Side[] = [0, 1].map(() => ({ version: 0, path: '/', input: '/', loading: false, files: [], visible: [], offset: 0, error: '' }))
+    sides: Side[] = [0, 1].map(() => ({ version: 0, path: '/', input: '/', loading: false, files: [], selected: new Set<SFTPFile>(), visible: [], offset: 0, error: '' }))
     dragging?: { from: Side, file: SFTPFile }
     busy = false
     message = ''
@@ -122,6 +129,129 @@ export class DualFilesComponent implements OnDestroy {
         dispatch()
     }
     private closed = false
+    exclusions = defaultExclusions
+    verify = false
+    changes: Change[] = []
+    changedOnly = true
+    delta = ''
+    scanning = false
+    private stopScan = false
+    private plan?: { a: Tree, b: Tree, check: () => void }
+
+    get visibleChanges (): Change[] {
+        return this.changes.filter(c => !this.changedOnly || !['相同','目录'].includes(c.kind)).slice(this.page*100,this.page*100+100)
+    }
+    page = 0
+    get summary (): string {
+        let added = 0, changed = 0, conflicts = 0, same = 0, bytes = 0, picked = 0
+        for (const c of this.changes) {
+            if (c.kind === '新增') { added++ }
+            if (c.kind === '变更') { changed++ }
+            if (c.kind === '冲突') { conflicts++ }
+            if (c.kind === '相同') { same++ }
+            if (c.selected && c.source) { picked++; if (!c.source.isDirectory) { bytes += c.source.size } }
+        }
+        return '新增 ' + added + ' · 变更 ' + changed + ' · 相同 ' + same + ' · 冲突 ' + conflicts + ' · 已选 ' + picked + ' 项 / ' + bytes.toLocaleString() + ' 字节'
+    }
+    clearPlan (): void { this.plan = undefined; this.changes = []; this.page = 0; this.delta = '' }
+    cancelScan (): void { this.stopScan = true }
+
+    async compare (): Promise<void> {
+        if (this.busy || this.sides.some(s => s.loading)) { return }
+        this.clearPlan()
+        this.stopScan = false
+        this.busy = this.scanning = true
+        this.message = '正在递归比较；变更候选会通过本机读取并计算摘要…'
+        try {
+            const validators: (() => boolean)[] = []
+            const [a,b] = this.sides.map(s => {
+                const src = s.src, sftp = s.sftp, root = s.path, version = s.version
+                if (!src || !src.ssh || !sftp || !this.live(src) || s.input !== root) { throw new Error('请先连接并确认两侧路径') }
+                validators.push(() => this.live(src) && s.version === version && s.path === root && s.input === root && s.sftp === sftp)
+                return { root, sftp, label:src.label, client:src.ssh.ssh as Tree['client'] }
+            })
+            const first = this.sides[0].src!, second = this.sides[1].src!
+            if (first.ssh === second.ssh || first.tab.profile.options.host === second.tab.profile.options.host ||
+                first.ssh?.serverFingerprint && first.ssh.serverFingerprint === second.ssh?.serverFingerprint) {
+                if ([a.root,b.root].some(root => root === '/') || a.root === b.root || a.root.startsWith(b.root+'/') || b.root.startsWith(a.root+'/')) {
+                    throw new Error('同机不能同步重叠目录')
+                }
+            }
+            const check = () => {
+                if (this.stopScan || !validators.every(valid => valid())) { throw new Error('已取消或目录/连接发生变化，请重新比较') }
+            }
+            const rows = await compareTrees(a,b,this.exclusions,this.verify,check)
+            check()
+            this.plan = { a,b,check }
+            this.changes = rows
+            this.message = rows.length ? '左 → 右。默认只补缺失项，不删除右侧文件。' : '目录为空或全部已排除'
+        } catch (e) { this.message = e.message } finally { this.busy = this.scanning = false; this.flushReload() }
+    }
+
+    selectChanges (mode: string): void {
+        for (const row of this.changes) { row.selected = mode === row.kind || mode === '全部' && ['新增','变更'].includes(row.kind) }
+    }
+
+    async showDifference (row: Change): Promise<void> {
+        const plan = this.plan
+        if (!plan || this.busy) { return }
+        this.busy = true
+        try { this.delta = row.name + '\n' + await textDifference(plan.a, plan.b, row, plan.check) }
+        catch (e) { this.message = e.message } finally { this.busy = false }
+    }
+
+    async sync (): Promise<void> {
+        const plan = this.plan
+        if (!plan || this.busy || !this.changes.some(c => c.selected)) { return }
+        this.busy = true
+        let started = false
+        try {
+            plan.check()
+            const count = this.changes.filter(c => c.selected && c.kind === '变更').length
+            const answer = await this.platform.showMessageBox({ type:'warning', message:'同步已选项？覆盖 ' + count + ' 个文件（同目录保留备份）',
+                detail: plan.a.label + ' ' + plan.a.root + '\n→ ' + plan.b.label + ' ' + plan.b.root + '\n' + this.summary +
+                    '\n不删除目标独有文件。中断时保留已完成部分；覆盖需要 Linux Python 3。', buttons:['取消','同步'], cancelId:0, defaultId:0 })
+            if (answer.response !== 1) { return }
+            plan.check()
+            started = this.scanning = true
+            await applyChanges(plan.a,plan.b,this.changes,plan.check,name => { this.message = '正在同步：' + name })
+            this.message = '同步完成，目标目录已刷新'
+        } catch (e) { this.message = '未全部完成：' + e.message } finally {
+            this.busy = this.scanning = false
+            if (started) { this.clearPlan(); this.reloadPending.add(this.sides[1]) }
+            this.flushReload()
+        }
+    }
+
+    pick (side: Side, file: SFTPFile, event: MouseEvent): void {
+        if (file.isSymlink || this.busy) { return }
+        if (event.shiftKey && side.anchor) {
+            const i = side.files.indexOf(side.anchor), j = side.files.indexOf(file)
+            for (const f of side.files.slice(Math.min(i,j),Math.max(i,j)+1)) { if (!f.isSymlink) { side.selected.add(f) } }
+        } else if (side.selected.has(file)) { side.selected.delete(file) } else { side.selected.add(file) }
+        side.anchor = file
+    }
+
+    async batch (from: Side): Promise<void> {
+        const to = this.sides.find(s => s !== from)!
+        const files = [...from.selected]
+        if (!files.length || this.busy || !from.src || !to.src || !to.sftp || from.loading || to.loading) { return }
+        if (files.length + reserved.size > 64 || files.some(f => to.files.some(t => t.name === f.name))) {
+            this.message = '队列超过 64 项或已有同名目标，请减少选择或使用目录比较'
+            return
+        }
+        const version = [from.version,to.version]
+        this.busy = true
+        try {
+            const response = await this.platform.showMessageBox({ type:'warning', message:'批量复制 ' + files.length + ' 项？',
+                detail: from.src.label + ' ' + from.path + '\n→ ' + to.src.label + ' ' + to.path + '\n' +
+                    files.map(f => f.name).join('、').slice(0,900) + '\n不覆盖已有目标。', buttons:['取消','复制'], defaultId:0,cancelId:0 })
+            if (response.response !== 1 || this.closed || version[0] !== from.version || version[1] !== to.version) { return }
+            this.busy = false
+            from.selected.clear()
+            for (const f of files) { void this.copy(from,f,true) }
+        } catch (e) { this.message = e.message } finally { this.busy = false; this.flushReload() }
+    }
     private readonly reloadPending = new Set<Side>()
 
     constructor (public modal: NgbActiveModal, private app: AppService, private platform: PlatformService, private keys: HotkeysService) {}
@@ -158,6 +288,7 @@ export class DualFilesComponent implements OnDestroy {
     swap (): void {
         if (this.busy || this.sides.some(s => s.loading)) { return }
         this.dragging = undefined
+        this.clearPlan()
         this.sides.reverse()
     }
 
@@ -173,6 +304,9 @@ export class DualFilesComponent implements OnDestroy {
     async change (side: Side, src: Source, saved?: string): Promise<void> {
         if (this.busy) { return }
         this.dragging = undefined
+        this.clearPlan()
+        side.selected.clear()
+        side.anchor = undefined
         side.src = src
         side.sftp = undefined
         side.files = []
@@ -189,6 +323,7 @@ export class DualFilesComponent implements OnDestroy {
     async load (side: Side, directory: string): Promise<void> {
         const s = side.src
         if (!s || this.busy || this.closed) { return }
+        this.clearPlan()
         const version = ++side.version
         this.dragging = undefined
         side.loading = true
@@ -204,6 +339,8 @@ export class DualFilesComponent implements OnDestroy {
             if (!this.live(s)) { throw new Error('连接已断开') }
             const changed = side.path !== folder
             side.path = side.input = folder
+            side.selected.clear()
+            side.anchor = undefined
             side.sftp = client
             side.files = files.filter(f => f.name && f.name !== '.' && f.name !== '..' && path.join(folder, f.name) === f.fullPath &&
                 !/[\\/\x00-\x1f]/.test(f.name)).sort((a,b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name))
@@ -233,7 +370,7 @@ export class DualFilesComponent implements OnDestroy {
         }
     }
 
-    async copy (from: Side, file: SFTPFile): Promise<void> {
+    async copy (from: Side, file: SFTPFile, confirmed = false): Promise<void> {
         const to = this.sides.find(s => s !== from)!
         const a = from.src, b = to.src, src = from.sftp, dst = to.sftp
         if (this.busy || from.loading || to.loading || !a || !b || !src || !dst || !from.files.includes(file) || file.isSymlink) { return }
@@ -251,7 +388,7 @@ export class DualFilesComponent implements OnDestroy {
                 throw new Error('不能复制到自身或子目录')
             }
             if (to.files.some(f => f.name === file.name)) { throw new Error('目标已存在，不覆盖') }
-            const answer = await this.platform.showMessageBox({ type: 'warning', message: '复制到另一栏？',
+            const answer = confirmed ? { response: 1 } : await this.platform.showMessageBox({ type: 'warning', message: '复制到另一栏？',
                 detail: a.label + '\n' + file.fullPath + '\n→ ' + b.label + '\n' + target + '\n通过本机中转，不覆盖已有文件。',
                 buttons: ['取消', '复制'], cancelId: 0, defaultId: 0 })
             if (answer.response !== 1 || !valid()) { return }

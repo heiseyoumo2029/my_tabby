@@ -53,6 +53,29 @@ export class TaskInbox {
     }
 }
 
+export interface Clip { label: string, text: string, path: string, picked: boolean }
+
+export class ContextBasket {
+    clips: Clip[] = []
+    get length (): number { return this.clips.reduce((n,clip) => n + clip.text.length + clip.label.length,0) }
+    add (label: string, text: string, path = ''): void {
+        if (this.clips.some(c => c.label === label && c.text === text && c.path === path)) { return }
+        if (!text.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(text + label + path)) { throw new Error('空内容或包含控制符，未加入') }
+        if (this.clips.length >= 32 || this.length + text.length + label.length > 60000) { throw new Error('上下文上限 32 项 / 60000 字符') }
+        this.clips.push({ label, text, path, picked:true })
+    }
+    remove (index: number): void { this.clips.splice(index,1) }
+    format (pathsOnly = false): string {
+        const clips = this.clips.filter(c => c.picked)
+        if (pathsOnly) { return [...new Set(clips.map(c => c.path).filter(Boolean))].join('\n') }
+        return clips.map(c => {
+            if (c.path === c.text) { return c.path }
+            const fence = '~'.repeat(Math.max(3,...(c.text.match(/~+/g) || []).map(s => s.length+1)))
+            return c.label + '\n' + fence + '\n' + c.text.replace(/\t/g,'    ') + '\n' + fence
+        }).join('\n\n')
+    }
+}
+
 export function workMatches (query: string, ...parts: string[]): boolean {
     const text = parts.join(' ').toLowerCase()
     return query.trim().toLowerCase().split(/\s+/).every(term => text.includes(term))

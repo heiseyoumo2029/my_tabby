@@ -107,6 +107,7 @@
     button.btn.btn-link.btn-sm.flex-shrink-0.d-flex(type='button', *ngIf='resumableProvider', (click)='uploadResumable()', title='通过当前 SSH 连接上传单个文件，需要 VPS 支持 Python 3')
         i.fas.fa-upload.me-1
         span 可续传上传
+    button.btn.btn-link.btn-sm(type='button', *ngIf='resumableProvider?.restoreCheckpoint', (click)='restoreCheckpoint()') 恢复断点…
 
     button.btn.btn-link.btn-sm.flex-shrink-0.d-flex((click)='uploadFolder()')
         i.fas.fa-upload.me-1
@@ -129,6 +130,8 @@ ng-container(*ngIf='preview as file')
     .preview-nav
         button.btn.btn-sm.btn-secondary.preview-back(type='button', (click)='backToFiles()', translate) Back to files
         strong.text-truncate.me-auto([title]='file.name') {{file.name}}
+        button.btn.btn-sm.btn-link(type='button', *ngIf='basket && supportsText(file)', (mousedown)='$event.preventDefault()', (click)='collect(file,true)') ＋选区
+        button.btn.btn-sm.btn-link(type='button', *ngIf='basket', (click)='collect(file)') ＋路径
         button.btn.btn-sm.btn-link(type='button', *ngIf='supportsText(file) && file.size <= 524288', (click)='openTextTool(file,false)') 编辑
         button.btn.btn-sm.btn-link(type='button', *ngIf='supportsText(file)', (click)='openTextTool(file,true)') 日志
         button.btn.btn-sm.btn-link(type='button', (click)='downloadItem(file)', translate) Download

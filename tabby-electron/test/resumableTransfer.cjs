@@ -20,6 +20,10 @@ async function main () {
     const { FileTransfer } = load('tabby-core/src/api/platform.ts', {})
     const peer = load(dir + 'peer.ts', { './peer.py': fs.readFileSync(dir + 'peer.py', 'utf8') })
     const { ResumableTransfer } = load(dir + 'resumable.ts', { 'tabby-core': { FileTransfer }, './peer': peer })
+    const { sealRecord, openRecord } = load('tabby-electron/src/services/privateRecord.ts',{})
+    const store = { isEncryptionAvailable:()=>true, getSelectedStorageBackend:()=> 'gnome_libsecret',
+        encryptString:s => Buffer.from(s), decryptString:b => b.toString() }
+    assert.throws(() => sealRecord({...store,getSelectedStorageBackend:()=> 'basic_text'}, 'host', 'private'))
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tabby-resume-'))
     const key = await russh.KeyPair.parse(fs.readFileSync(process.env.TEST_SSH_KEY, 'utf8'))
     async function connect () {
@@ -61,21 +65,33 @@ async function main () {
             }
             const bytes = randomBytes(2 * peer.BLOCK + 117)
             fs.writeFileSync(source, bytes)
-            for (const interrupt of ['pause', 'disconnect']) {
-                const { t, target, errors } = make()
+            for (const interrupt of ['pause', 'disconnect', 'restart']) {
+                let { t, target, errors } = make()
                 const progress = t.increaseProgress.bind(t)
                 let cut = false, lost
                 t.increaseProgress = n => {
                     progress(n)
                     if (!cut) {
                         cut = true
-                        if (interrupt === 'pause') { t.control() } else { lost = ssh.disconnect() }
+                        if (interrupt !== 'disconnect') { t.control() } else { lost = ssh.disconnect() }
                     }
                 }
                 await t.run()
                 assert.ok(!t.isComplete() && !fs.existsSync(target))
                 assert.equal(t.getCompletedBytes(), peer.BLOCK, errors.join("; "))
                 if (lost) { await lost; ssh = await connect() }
+                if (interrupt === 'restart') {
+                    const record = sealRecord(store,'endpoint',JSON.stringify(t.checkpoint()))
+                    assert.equal(record.includes(Buffer.from(source)),false)
+                    assert.throws(() => openRecord(store,'wrong endpoint',record))
+                    const altered = Buffer.from(record)
+                    altered[altered.length-1] ^= 1
+                    assert.throws(() => openRecord(store,'endpoint',altered))
+                    const checkpoint = JSON.parse(openRecord(store,'endpoint',record))
+                    t = new ResumableTransfer(direction,down ? target : source,down ? source : target,()=>ssh,e=>errors.push(e),checkSftp)
+                    assert.throws(() => t.restore({...checkpoint, token:'../invalid'}))
+                    t.restore(checkpoint)
+                }
                 const offsets = []
                 const request = peer.TransferPeer.prototype.request
                 peer.TransferPeer.prototype.request = function (msg, ...rest) {

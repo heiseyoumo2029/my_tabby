@@ -15,8 +15,8 @@
         article.markdown-document(*ngIf='preview', [innerHTML]='html')
     .text-warning.text-break(role='alert') {{error}}
     .text-break(role='status') {{busy ? '处理中…' : message}}
-    pre.comparison(*ngIf='diff')
-        span(*ngFor='let change of diff', [class.added]='change.added', [class.removed]='change.removed') {{change.value}}
+    .comparison(*ngIf='diff')
+        div(*ngFor='let change of diff', [class]='change.added ? "added" : change.removed ? "removed" : "unchanged"') {{change.added ? "+ " : change.removed ? "− " : "  "}}{{change.value}}
 .modal-footer
     input.form-control.form-control-sm.w-auto(type='number', min='1', [(ngModel)]='line', aria-label='行号', (keydown.enter)='go()')
     button.btn.btn-sm.btn-secondary(type='button', (click)='go()') 跳行
