@@ -4,6 +4,7 @@ import { ConfigService, HotkeysService, PlatformService } from 'tabby-core'
 import { randomBytes } from 'crypto'
 import { renderMarkdown } from '../session/filePreview'
 import { composeInput } from '../session/workbench'
+import type { DraftSet } from '../session/drafts'
 import type { SSHTabComponent } from './sshTab.component'
 
 @Component({
@@ -15,8 +16,22 @@ import type { SSHTabComponent } from './sshTab.component'
         </div>
         <div class="modal-body">
             <div class="text-break mb-2">目标：{{target}} · {{destination || '正在确认终端…'}}</div>
+            <div *ngIf="page as drafts" class="d-flex flex-wrap gap-2 mb-2">
+                <button class="btn btn-sm btn-secondary" *ngFor="let slot of drafts.slots; index as i"
+                    [disabled]="busy || composing" [class.active]="drafts.active === i" (click)="switchSlot(i)">草稿 {{i+1}}{{slot ? ' ●' : ''}}</button>
+                <button class="btn btn-sm btn-link" (click)="drafts.remember(text)" [disabled]="!text || busy">留存版本</button>
+                <select #rev class="form-select form-select-sm w-auto" [disabled]="busy || composing || !drafts.versions.length" aria-label="还原版本"
+                    (change)="restore(drafts.versions[+rev.value]); rev.selectedIndex = 0">
+                    <option value="" disabled selected>历史版本</option>
+                    <option *ngFor="let v of drafts.versions; index as i" [value]="i">{{i+1}} · {{v.slice(0,24)}}</option>
+                </select>
+                <ng-container *ngIf="canStore">
+                    <button class="btn btn-sm btn-link" (click)="file(true)" [disabled]="busy || composing || !text">加密另存</button>
+                    <button class="btn btn-sm btn-link" (click)="file(false)" [disabled]="busy || composing">打开加密草稿</button>
+                </ng-container>
+            </div>
             <div class="d-flex flex-wrap gap-2 mb-2">
-                <select class="form-select flex-fill w-auto" aria-label="插入备忘录" #memo (change)="insert(memo.value); memo.selectedIndex = 0" [disabled]="preview || busy">
+                <select class="form-select flex-fill w-auto" aria-label="插入备忘录" #memo (change)="insert(memo.value); memo.selectedIndex = 0" [disabled]="preview || busy || !page">
                     <option value="">插入备忘录（仅文本）</option>
                     <option *ngFor="let item of memos" [value]="item.value">{{item.title}}</option>
                 </select>
@@ -42,12 +57,12 @@ import type { SSHTabComponent } from './sshTab.component'
                 <button class="btn btn-sm btn-link" (click)="basket.clips = []">清空</button>
             </details>
             <textarea #editor ngbAutofocus class="form-control font-monospace" rows="12" maxlength="65536" (keydown)="shortcut($event)"
-                spellcheck="false" aria-label="当前标签草稿" [hidden]="preview" [(ngModel)]="text" [readOnly]="busy"
+                spellcheck="false" aria-label="当前标签草稿" [hidden]="preview" [(ngModel)]="text" [readOnly]="busy || !page"
                 (compositionstart)="composing = true" (compositionend)="composing = false"
                 (dragover)="$event.preventDefault()" (drop)="drop($event)" (paste)="paste($event)"
                 placeholder="输入或粘贴内容。拖入单个文件或粘贴图片，确认上传后插入临时路径。"></textarea>
             <article *ngIf="preview" class="markdown-document" style="max-height:42vh;overflow:auto" [innerHTML]="html"></article>
-            <small>草稿仅保存在当前 SSH 标签的内存中。关闭标签后清除。仅插入不附加回车。</small>
+            <small>默认仅存于此标签内存，关闭标签即清除；加密文件限原系统账号和同一 SSH 主机、账号打开。仅插入不附加回车。</small>
             <div class="text-warning text-break mt-2" role="alert" *ngIf="error">{{error}}</div>
         </div>
         <div class="modal-footer">
@@ -72,6 +87,9 @@ export class SSHComposerComponent implements OnDestroy {
     busy = false
     memos: { title: string, value: string }[] = []
     project: ({ title: string, value: string }|undefined)[] = []
+    page?: DraftSet
+    canStore = false
+    private scope = ''
     private closed = false
     private current: () => boolean
     private identify: () => Promise<string>
@@ -82,7 +100,9 @@ export class SSHComposerComponent implements OnDestroy {
         this.keys.disable()
         const tab = this.tab, session = tab.session, ssh = tab.sshSession, shell = session?.shell
         const socket = tab.tmuxSocketPath, exe = tab.tmuxExecutablePath
-        this.text = tab.composerDraft
+        const opts = tab.profile.options
+        this.scope = JSON.stringify([opts.host, opts.port || 22, ssh?.authUsername, ssh?.serverFingerprint])
+        this.canStore = !!(ssh?.serverFingerprint && ssh.authUsername && this.platform.draftFile)
         this.memos = (this.config.store.terminal.commandMemo ?? []).filter(m => m.kind === 'command')
         this.project = (tab.projectMemos ?? []).map(title => {
             const matches = this.memos.filter(m => title && m.title === title)
@@ -93,23 +113,61 @@ export class SSHComposerComponent implements OnDestroy {
         this.current = () => !this.closed && tab.hasFocus && tab.terminalInputEnabled && !tab.activeKIPrompt && !tab.fileLayout &&
             !!ssh?.open && !!session?.open && !!shell && session === tab.session && ssh === tab.sshSession && session.shell === shell &&
             tab.tmuxSocketPath === socket && tab.tmuxExecutablePath === exe
+        let focus = ''
         this.identify = async () => {
             if (!this.current()) { throw new Error('目标已变化或只读，请重新打开编辑器') }
             const result = await ssh!.workbench(shell!, socket, exe, 'focus')
-            const identity = result.focus + ':' + (result.guard ?? '')
+            focus = result.focus
+            const identity = JSON.stringify([focus, result.guard])
             if (!this.current() || this.identity && this.identity !== identity) { throw new Error('目标终端、窗格或前台程序已变化，未发送') }
             return identity
         }
+        let key = 'unbound'
         try {
             this.identity = await this.identify()
-            this.destination = this.identity.startsWith('ssh:') ? 'SSH' : 'tmux ' + this.identity.split(':').slice(1,4).join(' / ')
-        } catch (e) { this.destination = '仅编辑'; this.error = e.message }
+            key = focus.startsWith('ssh:') ? 'ssh' : JSON.stringify([socket, focus])
+            this.destination = focus.startsWith('ssh:') ? 'SSH' : 'tmux ' + focus.split(':').slice(1,4).join(' / ')
+        } catch (e) { this.destination = '仅编辑 · 未绑定暂存区'; this.error = e.message }
+        if (this.closed) { return }
+        try {
+            this.page = tab.drafts.page(JSON.stringify([this.scope, key]))
+            this.text = this.page.slots[this.page.active]
+        } catch (e) { this.error = e.message; this.identity = '' }
     }
 
     ngOnDestroy (): void {
         this.closed = true
         this.keys.enable()
-        this.tab.composerDraft = this.text
+        this.page?.save(this.text)
+    }
+
+    switchSlot (index: number): void {
+        if (this.busy || this.composing || !this.page || index === this.page.active) { return }
+        this.page.save(this.text)
+        this.page.active = index
+        this.text = this.page.slots[index]
+        this.preview = false
+    }
+
+    restore (value: string): void {
+        if (!value || this.busy || this.composing || !this.page || value.length > 65536) { return }
+        this.page.remember(this.text)
+        this.text = value
+        this.preview = false
+    }
+
+    async file (save: boolean): Promise<void> {
+        if (!this.canStore || this.busy || !this.page || !this.platform.draftFile) { return }
+        this.busy = true
+        this.error = ''
+        try {
+            const value = await this.platform.draftFile(this.scope, save ? this.text : undefined)
+            if (value !== null && !save && !this.closed) {
+                if (!this.current()) { throw new Error('连接已变化，请重新打开草稿') }
+                this.busy = false
+                this.restore(value)
+            }
+        } catch (e) { this.error = e.message } finally { this.busy = false }
     }
 
     copy (): void { this.platform.setClipboard({ text: this.text }) }
@@ -138,7 +196,7 @@ export class SSHComposerComponent implements OnDestroy {
     }
 
     insert (value: string): void {
-        if (!value || this.closed || this.text.length + value.length > 65536) { return }
+        if (!this.page || !value || this.closed || this.text.length + value.length > 65536) { return }
         const el = this.editor.nativeElement
         el.setRangeText(value, el.selectionStart, el.selectionEnd, 'end')
         this.text = el.value
@@ -193,6 +251,7 @@ export class SSHComposerComponent implements OnDestroy {
             if (!document.hasFocus() || !this.current() || text !== this.text) { throw new Error('焦点或草稿已变化，未发送') }
             const bracketed = this.config.store.terminal.bracketedPaste && this.tab.frontend?.supportsBracketedPaste()
             this.tab.sendInput(composeInput(text, execute, !!bracketed))
+            this.page?.remember(text)
             this.text = ''
             this.modal.close()
         } catch (e) { this.error = e.message } finally { this.busy = false }

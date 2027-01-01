@@ -2,7 +2,7 @@ import { Component, ElementRef, EventEmitter, Input, OnChanges, OnDestroy, Outpu
 import { PlatformService } from 'tabby-core'
 import { SFTPFile, SFTPSession } from '../session/sftp'
 
-const offsets = new WeakMap<SFTPFile, number>()
+
 
 @Component({
     selector: 'ssh-markdown-reader',
@@ -58,7 +58,7 @@ export class MarkdownReaderComponent implements OnChanges, OnDestroy {
     private frame = 0
     private closed = false
     private scroller?: HTMLElement
-    private remember = () => { if (this.scroller) { offsets.set(this.item, this.scroller.scrollTop) } }
+    private remember = () => { if (this.scroller) { this.item.readerOffset = this.scroller.scrollTop } }
 
     constructor (private platform: PlatformService) {}
 
@@ -79,7 +79,7 @@ export class MarkdownReaderComponent implements OnChanges, OnDestroy {
 
     ngOnChanges (): void {
         cancelAnimationFrame(this.frame)
-        const top = offsets.get(this.item) ?? 0
+        const top = this.item.readerOffset ?? 0
         this.frame = requestAnimationFrame(() => {
             const body = this.body.nativeElement
             this.headings = Array.from(body.querySelectorAll('h1,h2,h3,h4,h5,h6'), h =>

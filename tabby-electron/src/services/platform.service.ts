@@ -1,3 +1,4 @@
+import { sealRecord, openRecord } from './privateRecord'
 import * as path from 'path'
 import * as fs from 'fs/promises'
 import * as fsSync from 'fs'
@@ -60,6 +61,31 @@ export class ElectronPlatformService extends PlatformService {
         electron.nativeTheme.on('updated', () => {
             this.zone.run(() => this.themeChanged.next(this.getTheme()))
         })
+    }
+
+    async draftFile (scope: string, save?: string): Promise<string|null> {
+        const storage = require('@electron/remote').safeStorage
+        const filters = [{ name: 'Tabby 加密草稿', extensions: ['tabbydraft'] }]
+        const key = 'draft:' + scope
+        if (save !== undefined) {
+            if (save.length > 65536) { throw new Error('草稿过长') }
+            const data = sealRecord(storage, key, save)
+            const result = await this.electron.dialog.showSaveDialog(this.hostWindow.getWindow(), {
+                title: '保存加密草稿（请选择新文件）', defaultPath: 'draft-' + Date.now() + '.tabbydraft', filters,
+            })
+            if (result.canceled || !result.filePath) { return null }
+            await fs.writeFile(result.filePath, data, { flag: 'wx', mode: 0o600 })
+            return ''
+        }
+        const result = await this.electron.dialog.showOpenDialog(this.hostWindow.getWindow(), {
+            title: '打开本机加密草稿', properties: ['openFile'], filters,
+        })
+        if (result.canceled || !result.filePaths.length) { return null }
+        const file = result.filePaths[0], stat = await fs.lstat(file)
+        if (!stat.isFile() || stat.size > 300000) { throw new Error('草稿文件无效') }
+        try {
+            return openRecord(storage, key, await fs.readFile(file))
+        } catch { throw new Error('无法解密，请检查本机系统账号、SSH 主机指纹和登录账号') }
     }
 
     async getAllFiles (dir: string, root: DirectoryUpload): Promise<DirectoryUpload> {

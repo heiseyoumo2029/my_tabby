@@ -13,6 +13,7 @@ function load (file, deps = {}) {
     Function('exports', 'require', js)(exports, key => { assert(key in deps, key); return deps[key] })
     return exports
 }
+const { DraftBook } = load('session/drafts')
 const ops = load('session/workbench')
 const { fileRef, resolveFileRef, pathLinks } = load('session/pathLinks', { path })
 const angular = { Component: () => () => {}, Injectable: () => () => {}, ViewChild: () => () => {} }
@@ -175,11 +176,17 @@ test('composer does not send to a switched pane, read-only tab or replacement se
     const sent = []
     let guard = 'foreground'
     const ssh = { open: true, workbench: async () => ({ focus: current, guard }) }
-    const tab = { composerDraft: '你好', hasFocus: true, terminalInputEnabled: true, profile: { options: {} },
+    const tab = { drafts: new DraftBook(), hasFocus: true, terminalInputEnabled: true, profile: { options: {} },
         session: { shell: {}, open: true }, sshSession: ssh, sendInput: s => sent.push(s) }
     const ui = new SSHComposerComponent({ close () {} }, {}, { disable () {}, enable () {} }, { store: { terminal: {} } })
     ui.tab = tab
     await ui.ngOnInit()
+    ui.text = '你好'
+    ui.switchSlot(1)
+    assert.equal(ui.text, '')
+    ui.text = '草稿2'
+    ui.switchSlot(0)
+    assert.equal(ui.text,'你好')
     ui.composing = true; await ui.send(false); ui.composing = false
     const original = current
     current = '42:$1:@2:%9:10'; await ui.send(false)
@@ -188,12 +195,21 @@ test('composer does not send to a switched pane, read-only tab or replacement se
     tab.terminalInputEnabled = true; tab.session = { shell: {}, open: true }; await ui.send(false)
     assert.equal(sent.length, 0)
     ui.ngOnDestroy()
-    assert.equal(tab.composerDraft, '你好')
+    assert.equal(ui.page.slots[0], '你好')
+    guard = 'different:fg:program'
     ui.closed = false
     await ui.ngOnInit()
     await ui.send(false)
     assert.deepEqual(sent, ['你好'])
     ui.ngOnDestroy()
+    current = '42:$1:@2:%9:10'
+    const other = new SSHComposerComponent({ close () {} }, {}, { disable () {}, enable () {} }, { store: { terminal: {} } })
+    other.tab = tab
+    await other.ngOnInit()
+    assert.equal(other.text,'')
+    assert.notEqual(other.page,ui.page)
+    assert.equal(ui.page.versions[0],'你好')
+    other.ngOnDestroy()
     delete global.document
 })
 
@@ -213,6 +229,15 @@ test('search combines host, pane and path, tasks show quiet not success and stal
     await assert.rejects(ui.request(s, 'kill-pane', p.id), /只读/)
     tab.readOnly = false; tab.session = { open: true, shell: {} }
     await assert.rejects(ui.request(s, 'jump', p.id), /连接/)
+})
+
+test('split geometry validates a bounded tree with each terminal exactly once', () => {
+    const {checkedGeometry} = load('session/projects')
+    const pair = {orientation:'v',children:[0,1],ratios:[.3,.7]}
+    assert.deepEqual(checkedGeometry([pair,2],3),[pair,2])
+    for (const bad of [[pair,1],[pair],[{...pair,ratios:[0,1]},2],[0,2,4],[{...pair,orientation:'x'},2]]) {
+        assert.throws(() => checkedGeometry(bad,3))
+    }
 })
 
 test('only whitelisted, bounded workspace data is portable; invalid targets are rejected', () => {
@@ -310,10 +335,57 @@ test('hotkeys consume the first stroke, exact chord and first single shortcut; n
     assert.deepEqual(seen, ['pdf', 'project'])
 })
 
+test('split snapshot round trip creates fresh leaves only after consent and restores focus', async () => {
+    const sessions = load('session/projects')
+    class SSH {}
+    class SplitContainer {}
+    class SplitTabComponent {
+        async add(root) { this.root = root; root.children.forEach(tab => { tab.parent = this }) }
+        layout () {}
+        getAllTabs () { return this.root.children }
+        focus (tab) { this.active = tab }
+    }
+    const { ProjectsComponent } = load('components/projects.component', {
+        '@angular/core': angular, 'tabby-core': { SplitContainer, SplitTabComponent },
+        './dualFiles.component': { sshTabs: app => app.tabs.flatMap(t => t.getAllTabs()) },
+        './sshTab.component': { SSHTabComponent: SSH }, '../session/projects': sessions, 'tabby-terminal': { tmuxThemes: [] },
+    })
+    const profile = { id:'a',type:'ssh',options:{host:'host',user:'tester'} }
+    const old = new SplitTabComponent()
+    await old.add(Object.assign(new SplitContainer(),{children:[false,true].map(hasFocus => ({
+        profile,hasFocus,layout:'split',lastSplit:'split',terminalShares:{split:50},sftpPath:'/demo',
+        filePanel:{documents:[{file:{fullPath:'/a.md',readerOffset:232}}]},
+    })),orientation:'v',ratios:[.25,.75]}))
+    const app = {tabs:[old], addTabRaw(t){this.tabs.push(t)}, setTabHighlight(){},selectTab(t){this.active=t}}
+    const cfg = {store:{terminal:{},ssh:{projects:[]},profiles:[profile]},save:async()=>{}}
+    let response = 0
+    const ui = new ProjectsComponent({}, app, cfg,{disable(){}},{
+        getConfigProxyForProfile:p=>p,newTabParametersForProfile:async()=>({type:SSH}),
+    },{showMessageBox:async()=>({response})},{create:params=>Object.assign(new params.type(),params.inputs)})
+    ui.ngOnInit()
+    ui.name = 'Snapshot'
+    await ui.save()
+    assert.equal(ui.error,'')
+    const saved = sessions.checkedProjects(JSON.parse(JSON.stringify(cfg.store.ssh.projects)))[0]
+    await ui.openSnapshot(saved)
+    assert.equal(app.tabs.length,1)
+    response = 1
+    await ui.openSnapshot(saved)
+    assert.equal(ui.error,'')
+    assert.equal(app.tabs.length,2)
+    assert.deepEqual(app.active.root.ratios,[.25,.75])
+    assert.equal(app.active.active,app.active.getAllTabs()[1])
+    assert.equal(app.active.active.pendingProject.docs[0].scroll,232)
+    assert.equal(old.getAllTabs()[0].parent,old)
+    profile.options.host = 'other'
+    await ui.openSnapshot(saved)
+    assert.equal(app.tabs.length,2)
+})
+
 test('project round trip reuses saved profiles without persisting their secrets or applying canceled changes', async () => {
     const sessions = load('session/projects')
     const { ProjectsComponent } = load('components/projects.component', {
-        '@angular/core': angular, './dualFiles.component': { sshTabs: app => app.tabs },
+        '@angular/core': angular, 'tabby-core': { SplitContainer:class {}, SplitTabComponent:class {} }, './dualFiles.component': { sshTabs: app => app.tabs },
         './sshTab.component': { SSHTabComponent: class {} }, '../session/projects': sessions,
         'tabby-terminal': { tmuxThemes: [{ id: 'clear' }], tmuxTerminalScheme: t => t.id },
     })

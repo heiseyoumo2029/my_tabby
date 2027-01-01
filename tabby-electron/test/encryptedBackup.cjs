@@ -33,7 +33,9 @@ const effective = p => p
 
 test('authenticated encryption and exclusive file round trip', async () => {
     const snapshot = { scope: 'full', ...fixture() }
-    snapshot.config.ssh = { tmuxAppearance: { theme: 'clear', labels: 'directory', position: 'top', processColors: true } }
+    snapshot.config.ssh = { projects: [{ name: 'workspace', geometry: [{ orientation:'h', ratios:[.3,.7], children:[0,1] }],
+        focused:1, entries:[{ profile:'ssh:alpha', docs:[{path:'/demo.md',scroll:12}], watches:[{id:'1:$0:@0:%0:2',remark:'build'}] },
+            {profile:'ssh:alpha',folder:'/src'}] }], tmuxAppearance: { theme: 'clear', labels: 'directory', position: 'top', processColors: true } }
     const a = await seal(snapshot, pass)
     assert.notDeepEqual(a, await seal(snapshot, pass))
     for (const term of ['dav-fixture.invalid', 'fixture-password', secret, pass]) { assert(!a.includes(term)) }

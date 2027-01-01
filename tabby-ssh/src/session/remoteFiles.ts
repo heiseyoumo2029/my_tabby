@@ -117,7 +117,7 @@ export async function remoteFile (ssh: AuthenticatedSSHClient, request: Request)
         const payload = Buffer.from(JSON.stringify(request) + '\n')
         const code = 'import base64;exec(base64.b64decode("' + Buffer.from(program).toString('base64') + '"))'
         const send = async () => {
-            await ch.requestExec(shellQuote.quote(['python3','-c',code]))
+            await ch.requestExec(shellQuote.quote(['python3','-I','-c',code]))
             for (let pos = 0; pos < payload.length; pos += 32768) {
                 if (stopped) { throw new Error('文件请求超时') }
                 await ch.write(payload.subarray(pos, pos + 32768))

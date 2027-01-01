@@ -37,10 +37,12 @@
         label
             input.me-1(type='checkbox', [(ngModel)]='restorePane')
             | 恢复时切换到已保存且身份一致的 tmux 窗格（需已附加）
+        small.d-block 「按快照新开」保留外层分屏和比例，不替换当前连接。勾选恢复窗格时同时还原匹配的关注项（不读取对话）。
         .group(*ngFor='let p of projects', [style.border-left-color]='p.color')
             .line
                 button.btn.btn-sm.btn-link(type='button', (click)='update(p,{collapsed: !p.collapsed})') {{p.collapsed ? "▸" : "▾"}} {{p.name}} ({{p.entries.length}})
                 button.btn.btn-sm.btn-primary(type='button', (click)='restore(p)') 恢复项目
+                button.btn.btn-sm.btn-secondary(type='button', *ngIf='p.geometry', (click)='openSnapshot(p)') 按快照新开
                 button.btn.btn-sm.btn-secondary(type='button', (click)='restore(p,true)') 重连断开项
                 button.btn.btn-sm.btn-link(type='button', (click)='update(p,{pinned: !p.pinned})') {{p.pinned ? "取消置顶" : "置顶"}}
                 button.btn.btn-sm.btn-link(type='button', (click)='edit(p)') 修改

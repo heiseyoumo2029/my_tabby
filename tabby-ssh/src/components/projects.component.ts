@@ -1,7 +1,7 @@
 import { Component, OnDestroy } from '@angular/core'
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
-import { AppService, ConfigService, HotkeysService, PlatformService, ProfilesService } from 'tabby-core'
-import { checkedProjects, endpoint, Project, ProjectEntry, projectEntry } from '../session/projects'
+import { AppService, BaseTabComponent, SplitContainer, SplitTabComponent, TabsService, ConfigService, HotkeysService, PlatformService, ProfilesService } from 'tabby-core'
+import { checkedProjects, Geometry, endpoint, Project, ProjectEntry, projectEntry } from '../session/projects'
 import { sshTabs } from './dualFiles.component'
 import { SSHTabComponent } from './sshTab.component'
 import type { SSHProfile } from '../api'
@@ -54,7 +54,7 @@ export class ProjectsComponent implements OnDestroy {
     private saved: unknown
 
     constructor (public modal: NgbActiveModal, private app: AppService, private config: ConfigService, private keys: HotkeysService,
-        private profiles: ProfilesService, private platform: PlatformService) {}
+        private profiles: ProfilesService, private platform: PlatformService, private creator: TabsService) {}
 
     ngOnInit (): void {
         this.keys.disable()
@@ -89,12 +89,14 @@ export class ProjectsComponent implements OnDestroy {
             profile: t.profile.id, endpoint: endpoint(t.profile.options), title: top.customTitle || '',
             highlight: top.tabHighlight, layout: t.layout, stacked: t.lastSplit === 'stacked', share: t.terminalShares[t.lastSplit],
             folder: t.sftpPath, active: panel?.preview?.fullPath || '',
-            docs: (panel?.documents ?? []).map(d => ({ path: d.file!.fullPath, pinned: !!d.pinned })),
+            docs: (panel?.documents ?? []).map(d => ({ path: d.file!.fullPath, pinned: !!d.pinned, scroll:d.file?.readerOffset })),
             pane: '', fingerprint: ssh?.serverFingerprint || '', user: ssh?.authUsername || '',
         })
         if (this.capturePane && ssh?.open && shell?.shell && entry.fingerprint) {
             const state = await ssh.workbench(shell.shell, t.tmuxSocketPath, t.tmuxExecutablePath, 'list')
             entry.pane = state.panes.find(p => p.active)?.id ?? ''
+            entry.watches = [...t.watches].filter(([id]) => state.panes.some(p => p.id === id))
+                .map(([id,w]) => ({id,remark:w.remark,pinned:w.pinned,muted:w.muted}))
         }
         if (t.session !== shell || t.sshSession !== ssh || !sshTabs(this.app).includes(t)) { throw new Error('连接已变化，请刷新后重试') }
         return entry
@@ -115,6 +117,25 @@ export class ProjectsComponent implements OnDestroy {
         this.undoList = this.projects
         this.saved = value
         this.projects = checkedProjects(value)
+    }
+
+    private geometry (tabs: SSHTabComponent[]): Geometry[] {
+        const visit = (node: BaseTabComponent|SplitContainer): Geometry|null => {
+            if (node instanceof SplitTabComponent) { return visit(node.root) }
+            if (!(node instanceof SplitContainer)) {
+                const index = tabs.indexOf(node as SSHTabComponent)
+                return index < 0 ? null : index
+            }
+            const children: Geometry[] = [], ratios: number[] = []
+            node.children.forEach((child,i) => {
+                const saved = visit(child)
+                if (saved !== null) { children.push(saved); ratios.push(node.ratios[i]) }
+            })
+            if (children.length < 2) { return children[0] ?? null }
+            const total = ratios.reduce((a,b) => a+b,0)
+            return { orientation:node.orientation, ratios:ratios.map(n => n/total), children }
+        }
+        return this.app.tabs.map(visit).filter((x): x is Geometry => x !== null)
     }
 
     async save (): Promise<void> {
@@ -140,7 +161,9 @@ export class ProjectsComponent implements OnDestroy {
                     buttons: ['取消', '替换'], defaultId: 0, cancelId: 0 })
                 if (this.closed || result.response !== 1) { return }
             }
-            const group = { name, color: this.color, theme: this.theme, memos: this.memos, entries, pinned: prior?.pinned ?? false, collapsed: prior?.collapsed ?? false }
+            const geometry = capture ? this.geometry(selected.map(row => row.tab)) : prior?.geometry
+            const focused = capture ? Math.max(0,selected.findIndex(row => row.tab.hasFocus)) : prior?.focused
+            const group = { name, geometry, focused, color: this.color, theme: this.theme, memos: this.memos, entries, pinned: prior?.pinned ?? false, collapsed: prior?.collapsed ?? false }
             await this.commit(this.editing ? this.projects.map(p => p === this.editing ? group : p) : [...this.projects, group])
             this.edit()
             this.message = '已保存 ' + name
@@ -184,7 +207,13 @@ export class ProjectsComponent implements OnDestroy {
         if (to < 0 || to >= p.entries.length || from === to) { return }
         const entries = [...p.entries]
         entries.splice(to, 0, entries.splice(from, 1)[0])
-        void this.update(p, { entries })
+        const index = (n: number) => entries.indexOf(p.entries[n])
+        const remap = (node: Geometry): Geometry => typeof node === 'number' ? index(node) :
+            { ...node, children:node.children.map(remap) }
+        const geometry = p.geometry?.map(remap)
+        const first = (node: Geometry): number => typeof node === 'number' ? node : Math.min(...node.children.map(first))
+        geometry?.sort((a,b) => first(a)-first(b))
+        void this.update(p, { entries, geometry, focused:index(p.focused ?? 0) })
     }
 
     private matches (p: Project) {
@@ -209,6 +238,73 @@ export class ProjectsComponent implements OnDestroy {
 
     label (e: ProjectEntry): string {
         return (e.title || this.profile(e.profile)?.name || '配置已移除') + ' · ' + e.folder + (e.pane ? ' · ' + e.pane.split(':')[3] : '')
+    }
+
+    async openSnapshot (p: Project): Promise<void> {
+        if (this.busy || !p.geometry) { return }
+        this.busy = true
+        this.error = this.message = ''
+        const jump = this.restorePane
+        try {
+            const targets = p.entries.map(entry => {
+                const profile = this.profile(entry.profile)
+                if (!profile || endpoint(this.profiles.getConfigProxyForProfile<SSHProfile>(profile).options) !== entry.endpoint) {
+                    throw new Error('配置已移除或主机已变更：' + this.label(entry))
+                }
+                return {entry,profile}
+            })
+            const answer = await this.platform.showMessageBox({type:'warning',message:'按快照新开 ' + p.geometry.length + ' 个标签、' + targets.length + ' 个 SSH 终端？',
+                detail:targets.map(({entry}) => entry.endpoint + ' · ' + entry.folder).join('\n') +
+                    '\n不拆分已有标签。按已保存配置登录（包括登录脚本）。' + (jump ? '将尝试切换共享 tmux 并恢复关注，不恢复提示识别。' : ''),
+                buttons:['取消','新开快照'], defaultId:0,cancelId:0})
+            if (this.closed || answer.response !== 1) { return }
+            const theme = tmuxThemes.find(t => t.id === p.theme)
+            const params = []
+            for (const {entry,profile} of targets) {
+                const item = await this.profiles.newTabParametersForProfile(profile)
+                if (!item || item.type !== SSHTabComponent || this.closed || this.profile(entry.profile) !== profile ||
+                    endpoint(this.profiles.getConfigProxyForProfile<SSHProfile>(profile).options) !== entry.endpoint) {
+                    throw new Error('SSH 配置或标签已变化')
+                }
+                item.inputs = { ...item.inputs, projectName:p.name, projectMemos:[...p.memos],
+                    terminalSchemeOverride:theme ? tmuxTerminalScheme(theme) : null,
+                    pendingProject:{ ...entry, pane:jump ? entry.pane : '' } }
+                params.push(item)
+            }
+            const leaves: SSHTabComponent[] = []
+            const make = (node: Geometry): SplitContainer|SSHTabComponent => {
+                if (typeof node === 'number') {
+                    const tab = this.creator.create(params[node]) as SSHTabComponent
+                    leaves[node] = tab
+                    return tab
+                }
+                const branch = new SplitContainer()
+                branch.orientation = node.orientation
+                branch.ratios = [...node.ratios]
+                branch.children = node.children.map(make)
+                return branch
+            }
+            for (const tree of p.geometry) {
+                if (this.closed) { break }
+                const root = make(tree)
+                const owner = this.creator.create({ type:SplitTabComponent })
+                const attaching = owner.add(root,null,'r')
+                this.app.addTabRaw(owner)
+                await attaching
+                owner.layout()
+                const index = leaves.indexOf(owner.getAllTabs()[0] as SSHTabComponent)
+                if (index >= 0) {
+                    owner.customTitle = targets[index].entry.title
+                    this.app.setTabHighlight(owner,targets[index].entry.highlight || p.color)
+                }
+            }
+            const active = leaves[p.focused ?? 0]
+            if (!this.closed && active?.parent instanceof SplitTabComponent) {
+                this.app.selectTab(active.parent)
+                active.parent.focus(active)
+            }
+            this.message = '已按快照创建分屏，SSH 正在登录'
+        } catch (e) { this.error = e.message } finally { this.busy = false; this.refresh() }
     }
 
     async restore (p: Project, reconnect = false): Promise<void> {

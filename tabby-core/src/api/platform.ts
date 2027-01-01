@@ -177,6 +177,8 @@ export class DirectoryUpload {
 export type PlatformTheme = 'light'|'dark'
 
 export abstract class PlatformService {
+    /** Explicit OS-bound encrypted draft file picker. Never fall back to plaintext. */
+    draftFile? (scope: string, save?: string): Promise<string|null>
     supportsWindowControls = false
 
     get fileTransferStarted$ (): Observable<FileTransfer> { return this.fileTransferStarted }

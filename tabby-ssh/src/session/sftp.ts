@@ -14,6 +14,7 @@ export interface SFTPFile {
     mode: number
     size: number
     modified: Date
+    readerOffset?: number
 }
 
 export class SFTPFileHandle {

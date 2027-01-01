@@ -1,3 +1,4 @@
+import { DraftBook } from '../session/drafts'
 import type { ProjectEntry } from '../session/projects'
 import type { PanelLocation, SFTPPanelComponent } from './sftpPanel.component'
 import { FileRef, pathLinks, resolveFileRef } from '../session/pathLinks'
@@ -282,6 +283,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                     if (current()) { void panel.followDirectory(snapshot?.focus || 'ssh', reported || '', current) }
                 }
             }
+            if (this.disposed || this.session?.shell !== shell || this.sshSession !== ssh || !this.hasFocus ||
+                socket !== this.tmuxSocketPath || exe !== this.tmuxExecutablePath) { return }
             this.workPath = snapshot?.path || ''
             this.workStatus = active ? active.session + ':' + active.index + ' · ' + active.command : ''
             const parts = {
@@ -478,7 +481,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         } catch (e) { this.notifications.error(e.message) }
     }
 
-    composerDraft = ''
+    readonly drafts = new DraftBook()
 
     openComposer (): void {
         if (this.disposed || this.activeKIPrompt || this.readOnly || !this.session?.open || this.ngbModal.hasOpenModals()) { return }
@@ -588,6 +591,12 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         if (entry.pane && entry.fingerprint && !this.readOnly && shell.shell) {
             try {
                 const snapshot = await ssh.workbench(shell.shell, this.tmuxSocketPath, this.tmuxExecutablePath, 'list')
+                for (const saved of entry.watches ?? []) {
+                    if (!live() || !snapshot.panes.some(p => p.id === saved.id) || this.watches.has(saved.id)) { continue }
+                    await this.watchCurrentPane(saved.id)
+                    const watch = this.watches.get(saved.id)
+                    if (watch && live()) { watch.remark = saved.remark; watch.pinned = saved.pinned; watch.muted = saved.muted }
+                }
                 if (!snapshot.panes.some(p => p.id === entry.pane)) { throw new Error() }
                 if (snapshot.focus !== entry.pane && live() && !this.readOnly) {
                     await ssh.workbench(shell.shell, this.tmuxSocketPath, this.tmuxExecutablePath, 'jump', entry.pane)
@@ -606,6 +615,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             if (!live()) { return }
             const file = await sftp.stat(doc.path).catch(() => null)
             if (file?.isRegular && previewType(file.name)) {
+                file.readerOffset = doc.scroll
                 documents.push({ file, pinned: doc.pinned, path: doc.path.slice(0, doc.path.lastIndexOf('/')) || '/' })
             }
         }

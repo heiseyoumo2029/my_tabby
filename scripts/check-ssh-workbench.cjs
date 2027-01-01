@@ -28,6 +28,21 @@ module.exports = async function checkWorkbench () {
     const { XTermFrontend, BaseTerminalTabComponent } = window.nodeRequire('tabby-terminal')
     const { PlatformService } = window.nodeRequire('tabby-core')
     const io = injector.get(PlatformService)
+    // Only replace the native picker. Use the installed OS key wrapper and real files.
+    const fs = window.nodeRequire('fs/promises'), path = window.nodeRequire('path')
+    const dir = await fs.mkdtemp(path.join(window.nodeRequire('os').tmpdir(), 'tabby-draft-'))
+    try {
+        const filePath = path.join(dir, 'sample.tabbydraft')
+        const adapter = Object.create(io)
+        adapter.electron = { dialog: {
+            showSaveDialog: async () => ({filePath}), showOpenDialog: async () => ({filePaths:[filePath]}),
+        } }
+        const sample = 'draft round trip 中文'
+        await adapter.draftFile('test',sample)
+        check(!(await fs.readFile(filePath)).includes(sample), 'Unencrypted draft on disk')
+        check(await adapter.draftFile('test') === sample, 'Windows draft round trip failed')
+        check(await adapter.draftFile('different').then(() => false, () => true), 'Cross-host draft accepted')
+    } finally { await fs.rm(dir,{recursive:true,force:true}) }
     const expected = '大段测试 🌲\r\n'.repeat(85000) + 'end'
     let text = expected
     const front = Object.assign(Object.create(XTermFrontend.prototype), {
@@ -101,11 +116,12 @@ module.exports = async function checkWorkbench () {
     await flush()
     let focus = '123:$1:@1:%1:4'
     const output = []
-    const tab = { hasFocus: true, terminalInputEnabled: true, composerDraft: '第一行\n**第二行**', session: { shell: {}, open: true },
+    const draft = { active:0, slots:['第一行\n**第二行**','',''], versions:[], save(v){ this.slots[this.active] = v }, remember(){} }
+    const tab = { hasFocus: true, terminalInputEnabled: true, drafts: { page: () => draft }, session: { shell: {}, open: true },
         sshSession: { open: true, workbench: async () => ({ focus, guard: 'fixed' }) }, profile: { options: { host: 'example.invalid' } },
         sendInput: s => output.push(s) }
     const reader = open('ssh-pane-reader', { tab: { ...tab, sshSession: { open: true,
-        workbench: async () => ({ focus, captured: window.nodeRequire('buffer').Buffer.from('中文输出\\n<svg onload=x>').toString('base64') }) } } })
+        workbench: async () => ({ focus, captured: window.nodeRequire('buffer').Buffer.from('中文输出\n<svg onload=x>').toString('base64') }) } } })
     try {
         await flush()
         const root = document.querySelector('ssh-pane-reader')
@@ -135,7 +151,7 @@ module.exports = async function checkWorkbench () {
     try {
         await flush()
         const root = document.querySelector('ssh-composer')
-        check(root.querySelector('textarea').value === tab.composerDraft, 'Lost multiline draft')
+        check(root.querySelector('textarea').value === draft.slots[0], 'Lost multiline draft')
         click(root, '预览 Markdown')
         await flush()
         check(root.querySelector('strong')?.textContent === '第二行', 'Draft markdown failed')
@@ -147,5 +163,5 @@ module.exports = async function checkWorkbench () {
         check(!output.length && root.querySelector('[role=alert]')?.textContent.includes('变化'), 'Stale pane accepted text')
     } finally { editor.close() }
     await flush()
-    check(tab.composerDraft.includes('第二行'), 'Editor discarded unsent draft')
+    check(draft.slots[0].includes('第二行'), 'Editor discarded unsent draft')
 }
