@@ -30,3 +30,18 @@ parser.feedFromSession(Buffer.from('\x1b]7;file://host/%ZZ\x07'))
 assert.deepEqual(paths, ['/tmp/a b=c', '/tmp/a=b', '/tmp/split'])
 assert.ok(Buffer.concat(output).includes(Buffer.from('\x1b]7;file://server/tmp/a%20b%3Dc\x07')))
 console.log('OSC working directory: OSC 7, OSC 1337, split prefixes and invalid URIs passed')
+
+const selection = '长文本 ✓\n'.repeat(100000)
+const copies = []
+parser.copyRequested$.subscribe(text => copies.push(text))
+const frame = Buffer.from('\x1b]52;c;' + Buffer.from(selection).toString('base64') + '\x1b')
+for (let i = 0; i < frame.length; i += 971) { parser.feedFromSession(frame.subarray(i, i + 971)) }
+assert.equal(copies.length, 0)
+parser.feedFromSession(Buffer.from('\\after\x1b]52;c;?\x07\x1b]52;c\x07'))
+assert.deepEqual(copies, [selection])
+assert.equal(output.at(-1).toString(), 'after')
+parser.feedFromSession(Buffer.from('\x1b]52;c;'))
+parser.feedFromSession(Buffer.alloc(12 * 1024 * 1024, 65))
+parser.feedFromSession(Buffer.from('\x07recovered'))
+assert.equal(output.at(-1).toString(), 'recovered')
+assert.equal(copies.length, 1)

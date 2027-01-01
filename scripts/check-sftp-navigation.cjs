@@ -84,6 +84,19 @@ module.exports = async function checkSftpNavigation () {
         prev.click()
         await flush()
         check(panel.path === '/docs' && !next.disabled, 'Back did not restore directory')
+        const huge = Array.from({ length: 5000 }, (_, i) => ({ ...file, name: 'row-' + i, fullPath: '/docs/row-' + i }))
+        panel.fileList = huge
+        panel.updateFilteredList(true)
+        await flush()
+        const list = host.querySelector('.file-list')
+        check(list.querySelectorAll('.virtual-file').length < 200, 'Unbounded file DOM')
+        list.scrollTop = list.scrollHeight
+        list.dispatchEvent(new Event('scroll'))
+        await flush()
+        check([...list.querySelectorAll('.virtual-file')].at(-1)?.title === 'row-4999', 'Virtual file list missed last row')
+        panel.fileList = [file]
+        panel.updateFilteredList(true)
+        await flush()
         const code = { ...file, name: 'index.ts', fullPath: '/docs/index.ts', size: 40 }
         const chunks = [new TextEncoder().encode('first\n<script>unsafe</script>\nthird'), new Uint8Array()]
         panel.quickDocument = { file: code, line: 2, sftp: { ...sftp, open: async p => p !== code.fullPath ? sftp.open() : ({

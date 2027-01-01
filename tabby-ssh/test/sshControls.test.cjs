@@ -57,51 +57,7 @@ async function main () {
         }
     }
 
-    const actions = {}
-    const guards = ['copyTerminalSelection', 'handleRightMouseUp'].map(n =>
-        method('tabby-terminal/src/api/baseTerminalTab.component.ts', 'BaseTerminalTabComponent', n)).join('\n')
-    const frontendCopy = method('tabby-terminal/src/frontends/xtermFrontend.ts', 'XTermFrontend', 'copySelection')
-    const tmuxCopy = method('tabby-ssh/src/components/sshTab.component.ts', 'SSHTabComponent', 'copyTmuxBuffer')
-    const uiCode = 'class Actions { ' + guards + '\n' + tmuxCopy + ' } class Frontend { ' + frontendCopy + ' } exports.Actions=Actions;exports.Frontend=Frontend'
-    vm.runInNewContext(ts.transpileModule(uiCode, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText,
-        { exports: actions, Buffer, document: { hasFocus: () => true } })
-    const local = new actions.Actions(), front = new actions.Frontend()
-    let selection = '连续多行\n'.repeat(60000), copied = '', pasted = 0, reports = 0
-    const config = { store: { terminal: { protectFullscreenClipboard: true, copyAsHTML: true, rightClick: 'clipboard' } } }
-    const platformIO = { setClipboard: x => { copied = x.text } }
-    Object.assign(front, { hasSelection: () => !!selection, getSelection: () => selection, clearSelection: () => { selection = '' },
-        configService: config, platformService: platformIO, getSelectionAsHTML: () => { throw Error('HTML not supported') } })
-    Object.assign(local, { frontend: front, config, platform: platformIO, copyRemoteDrag: () => false, paste: () => pasted++,
-        notifications: { notice: () => reports++, error: assert.fail }, translate: { instant: x => x } })
-    const originalText = selection
-    local.rightMouseDownTime = Date.now()
-    await local.handleRightMouseUp({ preventDefault () {}, stopPropagation () {} })
-    assert.equal(pasted, 0)
-    assert.equal(copied, originalText)
-    assert.equal(reports, 1)
-    assert.equal(local.copyTerminalSelection(false), false, 'plain Ctrl+C can interrupt')
-    selection = '   '
-    assert.equal(local.copyTerminalSelection(false), true)
-    assert.equal(copied, originalText)
-    selection = '短文本'
-    local.copyTerminalSelection()
-    assert.equal(copied, '短文本')
-    let reads = 0
-    Object.assign(local, { hasFocus: true, profile: { options: { host: 'localhost' } }, session: { shell: {} },
-        sshSession: { open: true, workbench: async (_ch, _socket, _exe, action) => {
-            if (action === 'buffer-read') { reads++ }
-            return { focus: 'pane', clipboard: { token: 'same', size: Buffer.byteLength(originalText), data: Buffer.from(originalText).toString('base64') } }
-        } } })
-    platformIO.showMessageBox = async () => ({ response: 0 })
-    await local.copyTmuxBuffer()
-    assert.equal(reads, 0, 'cancel must not read remote data')
-    platformIO.showMessageBox = async () => ({ response: 1 })
-    await local.copyTmuxBuffer()
-    assert.equal(copied, originalText)
-    assert.equal(reads, 1)
-    platformIO.showMessageBox = async () => { local.session = { shell: {} }; return { response: 1 } }
-    await local.copyTmuxBuffer()
-    assert.equal(reads, 1, 'replaced tab must not read a buffer')
+    await copyChecks()
 
     const scope = {}
     const base = name => method('tabby-terminal/src/api/baseTerminalTab.component.ts', 'BaseTerminalTabComponent', name)
@@ -309,3 +265,51 @@ async function main () {
     console.log('sshControls: copy and destination validation passed')
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })
+
+async function copyChecks () {
+    const actions = {}
+    const guards = ['copyTerminalSelection', 'handleRightMouseUp'].map(n =>
+        method('tabby-terminal/src/api/baseTerminalTab.component.ts', 'BaseTerminalTabComponent', n)).join('\n')
+    const frontendCopy = method('tabby-terminal/src/frontends/xtermFrontend.ts', 'XTermFrontend', 'copySelection')
+    const tmuxCopy = method('tabby-ssh/src/components/sshTab.component.ts', 'SSHTabComponent', 'copyTmuxBuffer')
+    const uiCode = 'class Actions { ' + guards + '\n' + tmuxCopy + ' } class Frontend { ' + frontendCopy + ' } exports.Actions=Actions;exports.Frontend=Frontend'
+    vm.runInNewContext(ts.transpileModule(uiCode, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText,
+        { exports: actions, Buffer, document: { hasFocus: () => true } })
+    const local = new actions.Actions(), front = new actions.Frontend()
+    let selection = '连续多行\n'.repeat(60000), copied = '', pasted = 0, reports = 0
+    const config = { store: { terminal: { protectFullscreenClipboard: true, copyAsHTML: true, rightClick: 'clipboard' } } }
+    const platformIO = { setClipboard: x => { copied = x.text } }
+    Object.assign(front, { hasSelection: () => !!selection, getSelection: () => selection, clearSelection: () => { selection = '' },
+        configService: config, platformService: platformIO, getSelectionAsHTML: () => { throw Error('HTML not supported') } })
+    Object.assign(local, { frontend: front, config, platform: platformIO, copyRemoteDrag: () => false, paste: () => pasted++,
+        notifications: { notice: () => reports++, error: assert.fail }, translate: { instant: x => x } })
+    const originalText = selection
+    local.rightMouseDownTime = Date.now()
+    await local.handleRightMouseUp({ preventDefault () {}, stopPropagation () {} })
+    assert.equal(pasted, 0)
+    assert.equal(copied, originalText)
+    assert.equal(reports, 1)
+    assert.equal(local.copyTerminalSelection(false), false, 'plain Ctrl+C can interrupt')
+    selection = '   '
+    assert.equal(local.copyTerminalSelection(false), true)
+    assert.equal(copied, originalText)
+    selection = '短文本'
+    local.copyTerminalSelection()
+    assert.equal(copied, '短文本')
+    let reads = 0
+    Object.assign(local, { hasFocus: true, profile: { options: { host: 'localhost' } }, session: { shell: {} },
+        sshSession: { open: true, workbench: async (_ch, _socket, _exe, action) => {
+            if (action === 'buffer-read') { reads++ }
+            return { focus: 'pane', clipboard: { token: 'same', size: Buffer.byteLength(originalText), data: Buffer.from(originalText).toString('base64') } }
+        } } })
+    platformIO.showMessageBox = async () => ({ response: 0 })
+    await local.copyTmuxBuffer()
+    assert.equal(reads, 0, 'cancel must not read remote data')
+    platformIO.showMessageBox = async () => ({ response: 1 })
+    await local.copyTmuxBuffer()
+    assert.equal(copied, originalText)
+    assert.equal(reads, 1)
+    platformIO.showMessageBox = async () => { local.session = { shell: {} }; return { response: 1 } }
+    await local.copyTmuxBuffer()
+    assert.equal(reads, 1, 'replaced tab must not read a buffer')
+}

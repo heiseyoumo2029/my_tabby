@@ -236,7 +236,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             }
             this.titleOverride = format.replace(/\{(\w+)\}/g, (_, key) => Object.prototype.hasOwnProperty.call(parts, key) ? parts[key] : '')
                 .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 160)
-            if (this.titleOverride) { super.setTitle(this.titleOverride) }
+            super.setTitle(this.titleOverride || this.lastTitle || this.profile.name || 'SSH')
         } finally { this.statusBusy = false }
     }
 
@@ -312,7 +312,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
 
     private async fitTmuxWindow (): Promise<void> {
         const shell = this.session?.shell
-        if (!shell || !this.session?.open || !this.hasFocus || this.fileLayout || !document.hasFocus() ||
+        if (!shell || !this.session?.open || this.readOnly || !this.hasFocus || this.fileLayout || !document.hasFocus() ||
             !this.config.store.ssh.autoFitTmuxWindow || !this.sshSession) { return }
         if (this.fitting) { this.fitAgain = true; return }
         const refresh = this.refreshClient
@@ -612,7 +612,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
 
     stopWatching (id?: string): void {
         if (!id) { this.watchGeneration++ }
-        for (const [key, watch] of this.watches) {
+        for (const key of this.watches.keys()) {
             if (!id || id === key) {
                 this.watches.delete(key)
             }

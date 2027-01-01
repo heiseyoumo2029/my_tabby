@@ -159,6 +159,9 @@ export class XTermFrontend extends Frontend {
         }
 
         const keyboardEventHandler = (name: string, event: KeyboardEvent) => {
+            if (name === 'keydown' && !['Control', 'Shift', 'Alt', 'Meta', 'c', 'C'].includes(event.key)) {
+                this.forgetRemoteDrag()
+            }
             if (this.isAlternateScreenActive()) {
                 let modifiers = 0
                 modifiers += event.ctrlKey ? 1 : 0
@@ -515,6 +518,7 @@ export class XTermFrontend extends Frontend {
     }
 
     resetTerminalModes (): void {
+        this.forgetRemoteDrag()
         // DEC private mode resets are local parser input, not shell input.
         this.xterm.write('\x1b[?9;1000;1002;1003;1004;1006;1016;2004l')
     }

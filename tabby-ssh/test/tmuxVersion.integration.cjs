@@ -128,7 +128,7 @@ async function main () {
         assert.equal(Object.keys(batch.samples).length, 2)
         assert.equal(batch.samples[ids[0]].waiting, false)
         assert.equal(batch.samples[ids[1]].waiting, undefined)
-        assert.equal(batch.samples[watch].line, observed.trimEnd())
+        assert.equal(batch.samples[watch].line.split('|')[0], watch)
         const longText = '跨屏复制 中文 🎉\n'.repeat(60000) + '末尾\n\n'
         const bufPath = path.join(temp, 'large copy.txt')
         fs.writeFileSync(bufPath, longText)

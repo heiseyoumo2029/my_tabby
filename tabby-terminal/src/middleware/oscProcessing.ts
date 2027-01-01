@@ -2,6 +2,8 @@ import * as os from 'os'
 import { Subject, Observable } from 'rxjs'
 import { SessionMiddleware } from '../api/middleware'
 
+const clipboardPrefix = Buffer.from('\x1b]52;')
+const maxClipboardFrame = 12 * 1024 * 1024
 const OSCPrefix = Buffer.from('\x1b]')
 const OSCSuffixes = [Buffer.from('\x07'), Buffer.from('\x1b\\')]
 
@@ -12,8 +14,37 @@ export class OSCProcessor extends SessionMiddleware {
     private cwdReported = new Subject<string>()
     private buffer: Buffer | null = null
     private copyRequested = new Subject<string>()
+    private clipboardChunks: Buffer[] = []
+    private clipboardSize = 0
+    private clipboardEscape = false
+
+    private appendClipboard (data: Buffer): void {
+        this.clipboardSize += data.length
+        if (this.clipboardSize <= maxClipboardFrame) {
+            this.clipboardChunks.push(data)
+        } else {
+            this.clipboardChunks = []
+        }
+        this.clipboardEscape = data[data.length - 1] === 0x1b
+    }
 
     feedFromSession (data: Buffer): void {
+        if (!data.length) { return }
+        // OSC 52 can arrive in thousands of SSH packets. Accumulate slices,
+        // not a repeatedly concatenated and rescanned copy of the whole frame.
+        if (this.clipboardSize) {
+            const splitEnd = this.clipboardEscape && data[0] === 0x5c
+            const bell = data.indexOf(0x07)
+            const st = data.indexOf(OSCSuffixes[1])
+            const end = splitEnd ? 1 : bell >= 0 && (st < 0 || bell < st) ? bell + 1 : st < 0 ? 0 : st + 2
+            if (!end) { this.appendClipboard(data); return }
+            this.appendClipboard(data.subarray(0, end))
+            data = this.clipboardSize > maxClipboardFrame ? data.subarray(end) :
+                Buffer.concat([...this.clipboardChunks, data.subarray(end)])
+            this.clipboardChunks = []
+            this.clipboardSize = 0
+            this.clipboardEscape = false
+        }
         // Prepend any buffered data from previous chunks
         if (this.buffer) {
             data = Buffer.concat([this.buffer, data])
@@ -61,10 +92,18 @@ export class OSCProcessor extends SessionMiddleware {
 
             if (!foundSuffix) {
                 // No suffix found - buffer the rest and wait for next chunk
-                this.buffer = data.subarray(prefixIndex)
+                const pending = data.subarray(prefixIndex)
+                if (pending.subarray(0, clipboardPrefix.length).equals(clipboardPrefix)) {
+                    this.appendClipboard(pending)
+                } else { this.buffer = pending }
                 break
             }
 
+            if (foundSuffix[1] - prefixIndex > maxClipboardFrame &&
+                data.subarray(prefixIndex, prefixIndex + clipboardPrefix.length).equals(clipboardPrefix)) {
+                startIndex = foundSuffix[1] + foundSuffix[0].length
+                continue
+            }
             // Extract OSC string (between prefix and suffix)
             const oscString = data.subarray(suffixSearchStart, foundSuffix[1]).toString()
             const [oscCodeString, ...oscParams] = oscString.split(';')
@@ -97,9 +136,12 @@ export class OSCProcessor extends SessionMiddleware {
                 }
                 processedData.push(data.subarray(prefixIndex, foundSuffix[1] + foundSuffix[0].length))
             } else if (oscCode === 52) {
-                if (oscParams[0] === 'c' || oscParams[0] === '') {
-                    const content = Buffer.from(oscParams[1], 'base64')
-                    this.copyRequested.next(content.toString())
+                const encoded = oscParams[1]
+                if (oscParams.length === 2 && (oscParams[0] === 'c' || oscParams[0] === '') &&
+                    encoded && /^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+                    const content = Buffer.from(encoded, 'base64')
+                    const text = content.toString('utf8')
+                    if (!text.includes('\0') && Buffer.from(text).equals(content)) { this.copyRequested.next(text) }
                 }
             } else {
                 processedData.push(data.subarray(prefixIndex, foundSuffix[1] + foundSuffix[0].length))
@@ -116,6 +158,8 @@ export class OSCProcessor extends SessionMiddleware {
     }
 
     close (): void {
+        this.clipboardChunks = []
+        this.buffer = null
         this.cwdReported.complete()
         this.copyRequested.complete()
         super.close()
