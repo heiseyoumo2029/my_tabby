@@ -45,14 +45,14 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential libevent-dev libncurses-dev pkg-config openssh-server
+          sudo apt-get install -y build-essential libevent-dev libncurses-dev pkg-config openssh-server zsh
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/tmux.tar.gz" "https://github.com/tmux/tmux/releases/download/${{ matrix.version }}/tmux-${{ matrix.version }}.tar.gz"
           tar -xzf "$RUNNER_TEMP/tmux.tar.gz" -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/tmux-${{ matrix.version }}"
           ./configure --prefix="$RUNNER_TEMP/tmux-install"
           make -j2
           make install
-          npm install --prefix "$RUNNER_TEMP/tmux-test" --no-save --no-package-lock typescript@5.2.2 shell-quote@1.7.4 russh@0.1.37 rxjs@7 jsdom@26.1.0 marked@18.0.6 dompurify@3.5.2
+          npm install --prefix "$RUNNER_TEMP/tmux-test" --no-save --no-package-lock typescript@5.2.2 shell-quote@1.7.4 russh@0.1.37 rxjs@7 jsdom@26.1.0 marked@18.0.6 dompurify@3.5.2 diff@10.0.1 @xterm/headless@5.5.0
           echo "$RUNNER_TEMP/tmux-install/bin" >> "$GITHUB_PATH"
           echo "NODE_PATH=$RUNNER_TEMP/tmux-test/node_modules" >> "$GITHUB_ENV"
           echo "TMUX_BINARY=$RUNNER_TEMP/tmux-install/bin/tmux" >> "$GITHUB_ENV"

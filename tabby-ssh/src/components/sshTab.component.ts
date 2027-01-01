@@ -1,3 +1,5 @@
+import { CommandJournal } from '../session/commandJournal'
+import { CommandJournalComponent } from './commandJournal.component'
 import { DraftBook } from '../session/drafts'
 import type { ProjectEntry } from '../session/projects'
 import type { PanelLocation, SFTPPanelComponent } from './sftpPanel.component'
@@ -120,6 +122,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             this.documentGeneration++
             this.quickDocument = null
             this.recentDirectories = []
+            this.journal.clear()
+            this.journal.enabled = false
             this.paneVisits.clear()
             this.basket = new ContextBasket()
             this.lastPanel = undefined
@@ -157,6 +161,9 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                         this.heldCommand = hotkey
                         this.toggleZoom()
                     }
+                    break
+                case 'ssh-journal':
+                    queueMicrotask(() => this.openJournal())
                     break
                 case 'ssh-compose':
                     queueMicrotask(() => { if (this.hasFocus) { this.openComposer() } })
@@ -481,6 +488,19 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         } catch (e) { this.notifications.error(e.message) }
     }
 
+    readonly journal = new CommandJournal()
+
+    openJournal (): void {
+        if (!this.hasFocus || this.disposed || this.activeKIPrompt || !this.session?.open || this.ngbModal.hasOpenModals()) { return }
+        const ref = this.ngbModal.open(CommandJournalComponent, { size:'lg' })
+        ref.componentInstance.tab = this
+        ref.componentInstance.tabs = this.app.tabs.flatMap(t => t instanceof SplitTabComponent ? t.getAllTabs() : [t])
+            .filter(t => t instanceof SSHTabComponent)
+        ref.hidden.subscribe(() => {
+            if (!this.disposed && this.hasFocus && !this.fileLayout && !this.ngbModal.hasOpenModals()) { this.focusPathTerminal() }
+        })
+    }
+
     readonly drafts = new DraftBook()
 
     openComposer (): void {
@@ -513,7 +533,19 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                 })))
             },
         })
-        this.destroyed$.subscribe(() => provider.dispose())
+        const report = terminal.parser.registerOscHandler(633, data => {
+            if (this.session?.open && !this.activeKIPrompt && this.journal.enabled) {
+                this.journal.feed(data, terminal, this.projectName)
+            }
+            return false
+        })
+        const changed = terminal.buffer.onBufferChange(() => this.journal.interrupt())
+        this.destroyed$.subscribe(() => {
+            this.journal.clear()
+            report.dispose()
+            changed.dispose()
+            provider.dispose()
+        })
     }
 
     private async readFileLink (ref: FileRef): Promise<void> {

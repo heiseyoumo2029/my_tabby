@@ -112,7 +112,7 @@ export async function textDifference (a: Tree, b: Tree, row: Change, check: () =
         return new TextDecoder('utf-8',{fatal:true}).decode(bytes)
     }
     const current = await read(b,row.target!), incoming = await read(a,row.source!)
-    const delta = require('diff').diffLines(current,incoming,{ timeout:250, maxEditLength:1500 })
+    const delta = (require('diff/lib/diff/line.js') as typeof import('diff')).diffLines(current,incoming,{ timeout:250, maxEditLength:1500 })
     return delta ? delta.map(d => d.value.split('\n').map(s => (d.added ? '+ ' : d.removed ? '- ' : '  ') + s).join('\n')).join('\n') : '差异过大'
 }
 

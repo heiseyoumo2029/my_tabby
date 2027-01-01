@@ -25,6 +25,42 @@ const { WorkbenchComponent } = load('components/workbench.component', {
     './sshTab.component': {}, '../session/workbench': ops, './projects.component': {}, './dualFiles.component': {},
 })
 
+test('Bash and Zsh explicit reports reach a real xterm; reject sensitive, stale and fullscreen blocks', async () => {
+    const { Terminal } = require('@xterm/headless')
+    const { execFileSync } = require('node:child_process')
+    const { CommandJournal } = load('session/commandJournal')
+    const journal = new CommandJournal()
+    const term = new Terminal({allowProposedApi:true,cols:38,rows:8,scrollback:30})
+    const write = s => new Promise(resolve => term.write(s,resolve))
+    term.parser.registerOscHandler(633,data => { journal.feed(data,term,'demo'); return false })
+    term.buffer.onBufferChange(() => journal.interrupt())
+    const frame = s => '\x1b]633;' + s + '\x07'
+    const report = cmd => frame('C') + frame('E;' + cmd) + 'test\r\n' + frame('D;0')
+    await write(report('echo hidden'))
+    assert.equal(journal.blocks.length,0)
+    journal.enabled = true
+    for (const shell of ['bash','zsh']) {
+        const bytes = execFileSync('script',['-qec',shell + " -c 'source contrib/tabby-command.sh; tby echo 你好-" + shell + "'",'/dev/null'],
+            {env:{...process.env,TMUX:''}})
+        await write(bytes)
+        const first = journal.blocks[0]
+        assert.equal(first.command,'echo 你好-' + shell)
+        assert.equal(first.output(),'你好-' + shell + '\n')
+        assert.equal(first.cwd,process.cwd())
+    }
+    await write(report('TOKEN=secret echo private') + report('echo\\x0auname') + report(' ignored'))
+    await write('\x1b[?1049h' + report('full') + '\x1b[?1049l')
+    assert.equal(journal.blocks.length,2)
+    await write(report('echo test') + report('echo test'))
+    assert.equal(journal.blocks[0].uses,2)
+    assert.equal(journal.blocks[0].output(),'test\n')
+    await write('gone\r\n'.repeat(80))
+    assert.throws(() => journal.blocks[0].output(), /缓冲区/)
+    journal.clear()
+    assert.equal(journal.blocks.length,0)
+    term.dispose()
+})
+
 test('context basket bounds and separates chips, supports path-only export and literal fences', () => {
     const basket = new ops.ContextBasket()
     basket.add('/docs/a.txt','/docs/a.txt','/docs/a.txt')
@@ -178,7 +214,8 @@ test('composer does not send to a switched pane, read-only tab or replacement se
     const ssh = { open: true, workbench: async () => ({ focus: current, guard }) }
     const tab = { drafts: new DraftBook(), hasFocus: true, terminalInputEnabled: true, profile: { options: {} },
         session: { shell: {}, open: true }, sshSession: ssh, sendInput: s => sent.push(s) }
-    const ui = new SSHComposerComponent({ close () {} }, {}, { disable () {}, enable () {} }, { store: { terminal: {} } })
+    const create = () => new SSHComposerComponent({ close () {} }, {}, { disable () {}, enable () {} }, { store: { terminal: {} } })
+    let ui = create()
     ui.tab = tab
     await ui.ngOnInit()
     ui.text = '你好'
@@ -197,8 +234,10 @@ test('composer does not send to a switched pane, read-only tab or replacement se
     ui.ngOnDestroy()
     assert.equal(ui.page.slots[0], '你好')
     guard = 'different:fg:program'
-    ui.closed = false
+    ui = create()
+    ui.tab = tab
     await ui.ngOnInit()
+    assert.equal(ui.text,'你好')
     await ui.send(false)
     assert.deepEqual(sent, ['你好'])
     ui.ngOnDestroy()
@@ -360,7 +399,7 @@ test('split snapshot round trip creates fresh leaves only after consent and rest
     const cfg = {store:{terminal:{},ssh:{projects:[]},profiles:[profile]},save:async()=>{}}
     let response = 0
     const ui = new ProjectsComponent({}, app, cfg,{disable(){}},{
-        getConfigProxyForProfile:p=>p,newTabParametersForProfile:async()=>({type:SSH}),
+        getConfigProxyForProfile:p=>p,newTabParametersForProfile:async profile=>({type:SSH,inputs:{profile}}),
     },{showMessageBox:async()=>({response})},{create:params=>Object.assign(new params.type(),params.inputs)})
     ui.ngOnInit()
     ui.name = 'Snapshot'

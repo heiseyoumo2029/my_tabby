@@ -1,0 +1,37 @@
+.modal-header
+    h4.modal-title 命令与输出 · {{tab.profile.name}}
+    button.btn.btn-link((click)='modal.dismiss()', aria-label='关闭') ×
+.modal-body
+    label.d-block
+        input.me-2(type='checkbox', [checked]='tab.journal.enabled', (change)='toggle()')
+        | 接收当前连接的 Shell 集成报告（关掉即清空）
+    small.d-block.mb-2 普通 SSH · 需 OSC 633 或手动加载 contrib/tabby-command.sh 后使用 tby。仅内存，最多 128 条；远端可伪造，敏感信息可能未过滤。tmux 全屏请用窗格阅读。
+    .d-flex.gap-2.mb-2
+        input.form-control(ngbAutofocus, [(ngModel)]='query', (ngModelChange)='refresh()', placeholder='搜索主机、项目、目录、命令', aria-label='过滤命令')
+        select.form-select.w-auto([(ngModel)]='order', (ngModelChange)='refresh()', aria-label='排序和筛选')
+            option(value='latest') 最近
+            option(value='used') 常用
+            option(value='favorite') 收藏
+            option(value='error') 非零退出
+        label.text-nowrap
+            input.me-1(type='checkbox', [(ngModel)]='all', (ngModelChange)='refresh()')
+            | 其他已开启标签
+        button.btn.btn-secondary.text-nowrap((click)='refresh()') 刷新
+    .list
+        small(*ngIf='!rows.length') 暂无已完成的匹配命令。不会记录键盘，也不会读取历史文件。
+        .d-flex.gap-1(*ngFor='let item of rows')
+            button.btn.btn-sm((click)='item.block.favorite = !item.block.favorite', aria-label='切换收藏') {{item.block.favorite ? "★" : "☆"}}
+            button.btn.btn-sm.flex-fill.text-start.text-break([class.active]='selected === item', (click)='select(item)')
+                strong {{item.block.command}}
+                small.d-block {{item.host}} · {{item.block.project}} {{item.block.cwd}} · {{item.block.uses}} 次 · {{item.block.elapsed}} ms · 退出 {{item.block.code}}
+            button.btn.btn-link.btn-sm((click)='item.tab.journal.remove(item.block); refresh()') 移除
+    ng-container(*ngIf='selected as item')
+        pre.result.mt-2 {{output || "（无可见输出）"}}
+        .d-flex.flex-wrap.gap-1
+            button.btn.btn-secondary.btn-sm((click)='copy(item.block.command)') 复制命令
+            button.btn.btn-secondary.btn-sm((click)='copy(output)', [disabled]='!output') 复制输出
+            button.btn.btn-secondary.btn-sm((click)='collect(item,false)') 命令加到草稿
+            button.btn.btn-secondary.btn-sm((click)='collect(item,true)', [disabled]='!output') 输出加到草稿
+            button.btn.btn-secondary.btn-sm((click)='memo(item)', [disabled]='busy') 转为备忘录…
+            button.btn.btn-secondary.btn-sm((click)='save()', [disabled]='busy || !output') 保存输出 TXT
+    .text-break(role='status') {{message}}

@@ -127,6 +127,7 @@ async function main () {
             assert.equal(changes.find(c => c.name === 'symbolic').kind,'冲突')
             assert(!changes.some(c => c.name.endsWith('.log')))
             assert.equal(changes.find(c => c.name === 'x').kind,'变更')
+            assert.equal(await compare.textDifference(a,b,changes.find(c => c.name === 'x'),check),'- abc\n+ xyz')
             await compare.applyChanges(a,b,changes,check,check)
             assert.equal(fs.readFileSync(path.join(b.root,'x'),'utf8'),'abc')
             assert.equal(fs.readFileSync(path.join(b.root,'sub','new.txt'),'utf8'),'new')

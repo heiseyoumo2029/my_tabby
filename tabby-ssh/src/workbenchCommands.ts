@@ -22,6 +22,8 @@ export class WorkbenchCommands extends CommandProvider {
         ]
         if (tab instanceof SSHTabComponent) {
             actions.push(['ssh-compose', '草稿编辑器', () => tab.openComposer()],
+                ['ssh-journal', '命令历史与输出块', () => tab.openJournal()],
+                ['ssh-capture', '阅读 tmux 窗格历史', () => tab.openPaneReader()],
                 ['ssh-zoom', '临时放大 / 还原', () => tab.toggleZoom()],
                 ['copy-ssh-current-path', '复制工作目录', () => { void tab.copyCurrentPath() }])
         }

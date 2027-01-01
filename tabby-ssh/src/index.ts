@@ -1,3 +1,4 @@
+import { CommandJournalComponent } from './components/commandJournal.component'
 import { WorkbenchCommands } from './workbenchCommands'
 import { LogReaderComponent } from './components/logReader.component'
 import { RemoteEditorComponent } from './components/remoteEditor.component'
@@ -69,6 +70,7 @@ import { SFTPTransferDestinationModalComponent } from './components/sftpTransfer
     ],
     declarations: [
         ThemePickerComponent,
+        CommandJournalComponent,
         WorkbenchComponent,
         PaneReaderComponent,
         LogReaderComponent,

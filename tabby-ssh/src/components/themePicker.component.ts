@@ -104,7 +104,7 @@ export class ThemePickerComponent implements OnDestroy {
     blocked = false
     busy = false
     message = ''
-    readonly shortcuts = ['ssh-colors', 'ssh-projects', 'ssh-dual', 'ssh-zoom', 'ssh-read-pdf', 'ssh-read-markdown', 'ssh-jump', 'ssh-tmux-tree', 'ssh-tasks', 'ssh-compose', 'ssh-upload-clipboard-image', 'ssh-tmux-copy', 'ssh-repair']
+    readonly shortcuts = ['ssh-colors', 'ssh-projects', 'ssh-dual', 'ssh-zoom', 'ssh-read-pdf', 'ssh-read-markdown', 'ssh-jump', 'ssh-tmux-tree', 'ssh-tasks', 'ssh-recent', 'ssh-next-task', 'ssh-capture', 'ssh-journal', 'ssh-compose', 'ssh-upload-clipboard-image', 'ssh-tmux-copy', 'ssh-repair']
 
     constructor (public modal: NgbActiveModal, public colors: ThemeShortcuts, private keys: HotkeysService,
         private config: ConfigService, private host: ElementRef<HTMLElement>) {
